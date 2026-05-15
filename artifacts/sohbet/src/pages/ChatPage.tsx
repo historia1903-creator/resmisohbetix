@@ -279,6 +279,51 @@ export default function ChatPage() {
         </div>
       </div>
 
+      {/* ── User profile bar (only when logged in, between header and tab strip) ── */}
+      {isLoggedInView && username && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            height: "32px",
+            flexShrink: 0,
+            paddingRight: "8px",
+            paddingLeft: "8px",
+            background: "linear-gradient(to right, #e8e4f8 0%, #ddd8f0 50%, #e8e0d0 100%)",
+            borderBottom: "1px solid #ccc8e0",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "5px",
+              cursor: "pointer",
+              padding: "2px 6px",
+              borderRadius: "4px",
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(0,0,0,0.06)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "")}
+          >
+            {/* Person icon */}
+            <div style={{
+              width: "20px", height: "20px", borderRadius: "3px",
+              background: "#4a6cd4", display: "flex", alignItems: "center",
+              justifyContent: "center", flexShrink: 0,
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="white">
+                <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+              </svg>
+            </div>
+            <span style={{ fontSize: "13px", color: "#222", fontWeight: 500, maxWidth: "120px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {username}
+            </span>
+            <span style={{ fontSize: "10px", color: "#555" }}>▼</span>
+          </div>
+        </div>
+      )}
+
       {/* ── Tab strip ── */}
       <div
         className="tab-strip"
@@ -369,41 +414,57 @@ export default function ChatPage() {
               <div
                 style={{
                   flexShrink: 0,
-                  background: "white",
-                  borderTop: "1px solid #e0e0e0",
-                  padding: "6px 8px",
+                  borderTop: "1px solid #d0cce8",
+                  /* rain pattern background — same as chat bg */
+                  backgroundColor: "#dff0fb",
+                  backgroundImage: "repeating-linear-gradient(-55deg, transparent, transparent 18px, rgba(135,206,250,0.35) 18px, rgba(135,206,250,0.35) 19px)",
+                  padding: "6px 6px 4px 6px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "6px",
+                  gap: "4px",
                 }}
               >
-                {/* Input row */}
-                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={msgText}
-                    onChange={(e) => setMsgText(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder=""
-                    style={{
-                      flex: 1,
-                      border: "none",
-                      outline: "none",
-                      fontSize: "14px",
-                      background: "transparent",
-                      padding: "4px 2px",
-                      color: "#222",
-                    }}
-                  />
-                  {/* Emoji */}
-                  <button
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", flexShrink: 0, padding: "0 2px" }}
-                    title="Emoji"
-                  >
-                    🙂
-                  </button>
-                  {/* Send */}
+                {/* Top row: white input box + emoji  |  Gönder button */}
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  {/* White input box */}
+                  <div style={{
+                    flex: 1,
+                    display: "flex",
+                    alignItems: "center",
+                    background: "white",
+                    border: "1px solid #ccc",
+                    borderRadius: "4px",
+                    padding: "0 6px",
+                    minWidth: 0,
+                    height: "36px",
+                  }}>
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={msgText}
+                      onChange={(e) => setMsgText(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      placeholder=""
+                      style={{
+                        flex: 1,
+                        border: "none",
+                        outline: "none",
+                        fontSize: "14px",
+                        background: "transparent",
+                        color: "#222",
+                        minWidth: 0,
+                      }}
+                    />
+                    {/* Emoji inside the box on the right */}
+                    <button
+                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", flexShrink: 0, padding: "0 2px", lineHeight: 1 }}
+                      title="Emoji"
+                    >
+                      🙂
+                    </button>
+                  </div>
+
+                  {/* Gönder — outside the input box */}
                   <button
                     onClick={handleSend}
                     disabled={sendMessage.isPending || !msgText.trim()}
@@ -412,34 +473,36 @@ export default function ChatPage() {
                       color: "white",
                       border: "none",
                       borderRadius: "6px",
-                      padding: "7px 16px",
+                      padding: "0 14px",
+                      height: "36px",
                       fontSize: "14px",
                       fontWeight: 700,
                       cursor: "pointer",
                       flexShrink: 0,
-                      opacity: !msgText.trim() ? 0.6 : 1,
+                      opacity: !msgText.trim() ? 0.65 : 1,
+                      whiteSpace: "nowrap",
                     }}
                   >
                     Gönder
                   </button>
                 </div>
 
-                {/* Bottom toolbar: A, camera, ▾ */}
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                {/* Bottom toolbar row: A, camera, ▾ */}
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingLeft: "2px" }}>
                   <button
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "15px", color: "#555", fontWeight: 700, padding: "0 2px" }}
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "15px", color: "#444", fontWeight: 700, padding: "0 2px" }}
                     title="Yazı biçimi"
                   >
                     A
                   </button>
                   <button
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: "#555", padding: "0 2px" }}
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "17px", color: "#444", padding: "0 2px", lineHeight: 1 }}
                     title="Fotoğraf"
                   >
                     📷
                   </button>
                   <button
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#555", padding: "0 2px" }}
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "14px", color: "#444", padding: "0 2px" }}
                     title="Daha fazla"
                   >
                     ▾
