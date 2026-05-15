@@ -127,6 +127,7 @@ export default function ChatPage() {
   const [showEmoji, setShowEmoji] = useState(false);
   const [googleUser, setGoogleUser] = useState<GoogleUser | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ msgId: number; msgUsername: string; x: number; y: number } | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -171,6 +172,11 @@ export default function ChatPage() {
           queryClient.setQueryData(
             getGetMessagesQueryKey({ room: ROOM }),
             (old: Msg[]) => [...(old ?? []), payload.data]
+          );
+        } else if (payload.type === "delete") {
+          queryClient.setQueryData(
+            getGetMessagesQueryKey({ room: ROOM }),
+            (old: Msg[]) => (old ?? []).filter((m) => m.id !== payload.data.id)
           );
         } else if (payload.type === "users" && isLoggedIn) {
           queryClient.setQueryData(getGetOnlineUsersQueryKey(), payload.data);
@@ -401,7 +407,13 @@ export default function ChatPage() {
                   return (
                     <div
                       key={msg.id}
-                      style={{ display: "flex", gap: "6px", padding: "4px 6px 2px", alignItems: "flex-start" }}
+                      onContextMenu={(e) => {
+                        if (isLoggedIn) {
+                          e.preventDefault();
+                          setCtxMenu({ msgId: msg.id, msgUsername: msg.username, x: e.clientX, y: e.clientY });
+                        }
+                      }}
+                      style={{ display: "flex", gap: "6px", padding: "4px 6px 2px", alignItems: "flex-start", cursor: "context-menu" }}
                     >
                       <Avatar name={msg.username} />
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -681,6 +693,70 @@ export default function ChatPage() {
 
       {/* Menu drawer */}
       <MenuDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />
+
+      {/* ── Context menu (right-click on message) ── */}
+      {ctxMenu && (
+        <>
+          {/* backdrop */}
+          <div
+            style={{ position: "fixed", inset: 0, zIndex: 999 }}
+            onClick={() => setCtxMenu(null)}
+          />
+          {/* menu box */}
+          <div
+            style={{
+              position: "fixed",
+              left: Math.min(ctxMenu.x, window.innerWidth - 160),
+              top: Math.min(ctxMenu.y, window.innerHeight - 90),
+              zIndex: 1000,
+              background: "white",
+              border: "1px solid #ccc",
+              borderRadius: "6px",
+              boxShadow: "0 4px 16px rgba(0,0,0,0.18)",
+              overflow: "hidden",
+              minWidth: "140px",
+            }}
+          >
+            {/* Only show delete if it's own message */}
+            {ctxMenu.msgUsername === username && (
+              <button
+                onClick={async () => {
+                  setCtxMenu(null);
+                  try {
+                    await fetch(`/api/messages/${ctxMenu.msgId}`, {
+                      method: "DELETE",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ username }),
+                    });
+                    queryClient.setQueryData(
+                      getGetMessagesQueryKey({ room: ROOM }),
+                      (old: Msg[]) => (old ?? []).filter((m) => m.id !== ctxMenu.msgId)
+                    );
+                  } catch {}
+                }}
+                style={{
+                  display: "block", width: "100%", padding: "11px 16px",
+                  textAlign: "left", background: "none", border: "none",
+                  cursor: "pointer", fontSize: "14px", color: "#cc2200", fontWeight: 600,
+                  borderBottom: "1px solid #f0f0f0",
+                }}
+              >
+                Seçileni sil
+              </button>
+            )}
+            <button
+              onClick={() => setCtxMenu(null)}
+              style={{
+                display: "block", width: "100%", padding: "11px 16px",
+                textAlign: "left", background: "none", border: "none",
+                cursor: "pointer", fontSize: "14px", color: "#444",
+              }}
+            >
+              İptal
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Login modal */}
       {showLogin && (

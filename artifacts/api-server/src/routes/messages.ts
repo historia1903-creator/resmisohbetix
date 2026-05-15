@@ -58,4 +58,35 @@ router.post("/messages", async (req, res) => {
   res.status(201).json(payload);
 });
 
+router.delete("/messages/:id", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const { username } = req.body as { username?: string };
+
+  if (!id || !username) {
+    res.status(400).json({ error: "Invalid input" });
+    return;
+  }
+
+  const [msg] = await db
+    .select()
+    .from(messagesTable)
+    .where(eq(messagesTable.id, id));
+
+  if (!msg) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+
+  if (msg.username !== username) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  await db.delete(messagesTable).where(eq(messagesTable.id, id));
+
+  broadcastMessage({ type: "delete", data: { id } });
+
+  res.json({ ok: true });
+});
+
 export default router;
