@@ -10,7 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import LoginModal from "@/components/LoginModal";
-import MessageInput from "@/components/MessageInput";
+import MenuDrawer from "@/components/MenuDrawer";
 
 const SESSION_KEY = "sohbet_session";
 const USERNAME_KEY = "sohbet_username";
@@ -42,15 +42,86 @@ interface User {
   joinedAt: string;
 }
 
+// Default avatar initials
+function avatarLetter(name: string) {
+  return name.charAt(0).toUpperCase();
+}
+
+function Avatar({ name }: { name: string }) {
+  return (
+    <div
+      style={{
+        width: "28px",
+        height: "28px",
+        borderRadius: "50%",
+        background: "#bbb",
+        color: "#fff",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: "12px",
+        fontWeight: 700,
+        flexShrink: 0,
+        marginTop: "2px",
+      }}
+    >
+      {avatarLetter(name)}
+    </div>
+  );
+}
+
+// System/event message row
+function SystemMsg({ text }: { text: string }) {
+  return (
+    <div
+      style={{
+        fontStyle: "italic",
+        color: "#888",
+        fontSize: "12px",
+        padding: "2px 8px 2px 40px",
+        lineHeight: 1.4,
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
+// Welcome content inline in chat
+function WelcomeInline() {
+  return (
+    <div style={{ padding: "8px 8px 4px" }}>
+      <div style={{ display: "flex", gap: "6px", marginBottom: "4px" }}>
+        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+      </div>
+      <p style={{ fontWeight: 700, fontStyle: "italic", color: "#5b3a8a", fontFamily: "serif", fontSize: "13px", margin: "2px 0" }}>
+        .Bīsmīllāhīrraḥmāṇīrraḥīm.
+      </p>
+      <div style={{ display: "flex", gap: "6px", margin: "4px 0 8px" }}>
+        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+      </div>
+      <p style={{ fontWeight: 700, fontSize: "13px", color: "#111", margin: "0 0 2px" }}>GOOGLE: SOHBETABİ</p>
+      <p style={{ color: "#0066cc", fontSize: "13px", margin: 0 }}>https://www.sohbetabi.com/</p>
+    </div>
+  );
+}
+
 export default function ChatPage() {
   const [showLogin, setShowLogin] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [sessionId, setSessionId] = useState(() => getStoredSession().sessionId);
   const [username, setUsername] = useState(() => getStoredSession().username);
   const [userSearch, setUserSearch] = useState("");
+  const [msgText, setMsgText] = useState("");
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
@@ -60,7 +131,6 @@ export default function ChatPage() {
     { query: { queryKey: getGetMessagesQueryKey({ room: ROOM }), refetchInterval: 0 } }
   );
 
-  // Only fetch online users when logged in
   const { data: onlineUsers = [] } = useGetOnlineUsers({
     query: {
       queryKey: getGetOnlineUsersQueryKey(),
@@ -72,7 +142,7 @@ export default function ChatPage() {
   const joinChat = useJoinChat();
   const sendMessage = useSendMessage();
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll
   useEffect(() => {
     if (isLoggedInView) {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -100,11 +170,12 @@ export default function ChatPage() {
     return () => ws.close();
   }, [queryClient, isLoggedIn]);
 
-  // Leave on page unload
+  // Leave on unload
   useEffect(() => {
     const handleUnload = () => {
       if (sessionId) {
-        navigator.sendBeacon("/api/users/leave", JSON.stringify({ sessionId }));
+        const blob = new Blob([JSON.stringify({ sessionId })], { type: "application/json" });
+        navigator.sendBeacon("/api/users/leave", blob);
       }
     };
     window.addEventListener("beforeunload", handleUnload);
@@ -125,19 +196,22 @@ export default function ChatPage() {
     [joinChat, queryClient]
   );
 
-  const handleSend = useCallback(
-    async (text: string) => {
-      if (!isLoggedIn) { setShowLogin(true); return; }
-      await sendMessage.mutateAsync({ data: { username, text, room: ROOM } });
-    },
-    [isLoggedIn, sendMessage, username]
-  );
+  const handleSend = useCallback(async () => {
+    const text = msgText.trim();
+    if (!text) return;
+    if (!isLoggedIn) { setShowLogin(true); return; }
+    setMsgText("");
+    await sendMessage.mutateAsync({ data: { username, text, room: ROOM } });
+  }, [msgText, isLoggedIn, sendMessage, username]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") handleSend();
+  };
 
   const filteredUsers = (onlineUsers as User[]).filter((u) =>
     u.username.toLowerCase().includes(userSearch.toLowerCase())
   );
 
-  // Users panel width — responsive
   const PANEL_W = 110;
 
   return (
@@ -145,169 +219,261 @@ export default function ChatPage() {
       style={{
         display: "flex",
         flexDirection: "column",
-        height: "100dvh",          /* dynamic viewport height — no address-bar jump on mobile */
+        height: "100dvh",
         overflow: "hidden",
         background: "#fff",
         maxWidth: "100vw",
       }}
     >
       {/* ── Header ── */}
-      <Header username={username || undefined} onLoginClick={() => setShowLogin(true)} />
-
-      {/* ── Tab strip + Nik arama ── */}
       <div
-        className="tab-strip flex items-center flex-shrink-0 px-1"
-        style={{ height: "36px" }}
+        className="sohbet-header"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0 10px",
+          height: "44px",
+          flexShrink: 0,
+          color: "white",
+        }}
+      >
+        <span style={{ fontWeight: 700, fontSize: "20px", letterSpacing: "0.5px" }}>SohbetAbi</span>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          {/* Dinle */}
+          <button style={{ background: "none", border: "none", color: "white", fontSize: "14px", cursor: "pointer", display: "flex", alignItems: "center", gap: "3px" }}>
+            <span style={{ fontSize: "11px" }}>▶</span> Dinle
+          </button>
+
+          {/* User badge (when logged in) */}
+          {isLoggedInView && username && (
+            <div style={{
+              display: "flex", alignItems: "center", gap: "5px",
+              background: "rgba(255,255,255,0.15)", borderRadius: "6px",
+              padding: "3px 8px", cursor: "pointer",
+            }}>
+              <div style={{
+                width: "20px", height: "20px", borderRadius: "50%",
+                background: "#4a90d9", display: "flex", alignItems: "center",
+                justifyContent: "center", fontSize: "11px", color: "white", fontWeight: 700,
+              }}>
+                {avatarLetter(username)}
+              </div>
+              <span style={{ fontSize: "13px", maxWidth: "80px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {username}
+              </span>
+              <span style={{ fontSize: "10px" }}>▼</span>
+            </div>
+          )}
+
+          {/* Hamburger */}
+          <button
+            onClick={() => setMenuOpen(true)}
+            style={{ background: "none", border: "none", cursor: "pointer", padding: "4px", display: "flex", flexDirection: "column", gap: "4px" }}
+          >
+            <span style={{ display: "block", width: "20px", height: "2px", background: "white", borderRadius: "2px" }}></span>
+            <span style={{ display: "block", width: "20px", height: "2px", background: "white", borderRadius: "2px" }}></span>
+            <span style={{ display: "block", width: "20px", height: "2px", background: "white", borderRadius: "2px" }}></span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── Tab strip ── */}
+      <div
+        className="tab-strip"
+        style={{ display: "flex", alignItems: "center", height: "36px", flexShrink: 0, padding: "0 4px" }}
       >
         <div style={{ flex: 1, display: "flex", alignItems: "center", paddingLeft: "4px" }}>
           <button className="tab-btn">⊢sohbet⊣</button>
         </div>
-        {/* Nik arama — aligned over users panel */}
-        <div style={{ width: `${PANEL_W}px`, paddingLeft: "4px", paddingRight: "4px" }}>
+        {/* Right side: "X Online" when logged in, "Nik arama" placeholder otherwise */}
+        <div style={{ width: `${PANEL_W}px`, paddingLeft: "4px", paddingRight: "4px", textAlign: "center" }}>
           {isLoggedInView ? (
-            <input
-              className="nik-input"
-              placeholder="Nik arama"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-            />
+            <span style={{ fontSize: "13px", color: "#444", fontWeight: 500 }}>
+              {onlineUsers.length} Online
+            </span>
           ) : (
-            /* Logged-out: show placeholder text only, not interactive */
-            <div
-              style={{
-                fontSize: "13px",
-                color: "#999",
-                textAlign: "center",
-                padding: "3px 0",
-              }}
-            >
-              Nik arama
-            </div>
+            <span style={{ fontSize: "13px", color: "#999" }}>Nik arama</span>
           )}
         </div>
       </div>
 
-      {/* ── Main body (flex row, fills remaining height) ── */}
+      {/* ── Main body ── */}
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
 
         {/* ── LEFT: Chat column ── */}
         <div
           className="chat-bg"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            flex: 1,
-            minWidth: 0,
-            minHeight: 0,
-            overflow: "hidden",
-          }}
+          style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}
         >
           {isLoggedInView ? (
-            /* Logged-in: messages + input */
+            /* ── Logged-in chat view ── */
             <>
-              <div
-                className="chat-scroll"
-                style={{ flex: 1, overflowY: "auto", padding: "4px 4px 2px" }}
-              >
+              <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
+                {/* Welcome inline */}
+                <WelcomeInline />
+
+                {/* Messages */}
                 {(messages as Msg[]).map((msg) => {
-                  const isOwn = msg.username === username;
-                  const isAdmin = msg.username === "admin" || msg.username === "system";
+                  const isSystem = msg.username === "system";
+                  const isJoin = msg.text.startsWith("__join__");
+                  const isLeave = msg.text.startsWith("__leave__");
+
+                  if (isJoin) {
+                    return (
+                      <SystemMsg
+                        key={msg.id}
+                        text={`Bize katılıyor ${msg.text.replace("__join__", "").trim()}. ${formatTime(msg.createdAt)}`}
+                      />
+                    );
+                  }
+                  if (isLeave) {
+                    return (
+                      <SystemMsg
+                        key={msg.id}
+                        text={`Bizi terk ediyor ${msg.text.replace("__leave__", "").trim()}. ${formatTime(msg.createdAt)}`}
+                      />
+                    );
+                  }
+                  if (isSystem) {
+                    return <SystemMsg key={msg.id} text={msg.text} />;
+                  }
+
                   return (
                     <div
                       key={msg.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "4px",
-                        padding: "2px 4px",
-                        fontSize: "13px",
-                        borderRadius: "4px",
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(0,0,0,0.04)")}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = "")}
+                      style={{ display: "flex", gap: "6px", padding: "4px 6px 2px", alignItems: "flex-start" }}
                     >
-                      <span
-                        style={{
-                          color: "#aaa",
-                          fontSize: "11px",
-                          flexShrink: 0,
-                          marginTop: "2px",
-                          width: "34px",
-                        }}
-                      >
-                        {formatTime(msg.createdAt)}
-                      </span>
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          flexShrink: 0,
-                          color: isAdmin ? "#cc0000" : isOwn ? "#7b2ff7" : "#0055aa",
-                        }}
-                      >
-                        {msg.username}:
-                      </span>
-                      <span
-                        style={{
-                          color: "#222",
-                          wordBreak: "break-word",
-                          minWidth: 0,
-                          marginLeft: "2px",
-                        }}
-                      >
-                        {msg.text}
-                      </span>
+                      <Avatar name={msg.username} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 700, fontSize: "13px", color: "#3366cc" }}>
+                            {msg.username}
+                          </span>
+                          <span style={{ fontSize: "11px", color: "#aaa" }}>
+                            {formatTime(msg.createdAt)}
+                          </span>
+                        </div>
+                        <p style={{ margin: "1px 0 0", fontSize: "13px", color: "#111", wordBreak: "break-word", lineHeight: 1.4 }}>
+                          {msg.text}
+                        </p>
+                      </div>
                     </div>
                   );
                 })}
                 <div ref={bottomRef} />
               </div>
-              <MessageInput onSend={handleSend} disabled={sendMessage.isPending} />
+
+              {/* ── Message input bar ── */}
+              <div
+                style={{
+                  flexShrink: 0,
+                  background: "white",
+                  borderTop: "1px solid #e0e0e0",
+                  padding: "6px 8px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                {/* Input row */}
+                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={msgText}
+                    onChange={(e) => setMsgText(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder=""
+                    style={{
+                      flex: 1,
+                      border: "none",
+                      outline: "none",
+                      fontSize: "14px",
+                      background: "transparent",
+                      padding: "4px 2px",
+                      color: "#222",
+                    }}
+                  />
+                  {/* Emoji */}
+                  <button
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", flexShrink: 0, padding: "0 2px" }}
+                    title="Emoji"
+                  >
+                    🙂
+                  </button>
+                  {/* Send */}
+                  <button
+                    onClick={handleSend}
+                    disabled={sendMessage.isPending || !msgText.trim()}
+                    style={{
+                      background: "linear-gradient(135deg, #1a9ee0, #0077bb)",
+                      color: "white",
+                      border: "none",
+                      borderRadius: "6px",
+                      padding: "7px 16px",
+                      fontSize: "14px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                      opacity: !msgText.trim() ? 0.6 : 1,
+                    }}
+                  >
+                    Gönder
+                  </button>
+                </div>
+
+                {/* Bottom toolbar: A, camera, ▾ */}
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <button
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "15px", color: "#555", fontWeight: 700, padding: "0 2px" }}
+                    title="Yazı biçimi"
+                  >
+                    A
+                  </button>
+                  <button
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: "#555", padding: "0 2px" }}
+                    title="Fotoğraf"
+                  >
+                    📷
+                  </button>
+                  <button
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#555", padding: "0 2px" }}
+                    title="Daha fazla"
+                  >
+                    ▾
+                  </button>
+                </div>
+              </div>
             </>
           ) : (
-            /* Logged-out: full-height welcome card, no messages */
+            /* ── Logged-out view ── */
             <>
-              <div style={{ flex: 1, minHeight: 0, overflow: "hidden", padding: "8px 8px 0 8px" }}>
+              <div style={{ flex: 1, minHeight: 0, overflow: "hidden", padding: "8px 8px 0" }}>
                 <div className="welcome-card-full">
                   <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginBottom: "4px" }}>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                   </div>
-                  <p
-                    style={{
-                      textAlign: "center",
-                      fontSize: "13px",
-                      fontWeight: 700,
-                      color: "#5b3a8a",
-                      fontFamily: "serif",
-                      margin: "4px 0",
-                    }}
-                  >
+                  <p style={{ textAlign: "center", fontSize: "13px", fontWeight: 700, color: "#5b3a8a", fontFamily: "serif", margin: "4px 0" }}>
                     .Bīsmīllāhīrraḥmāṇīrraḥīm.
                   </p>
-                  <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginBottom: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "center", gap: "8px", margin: "4px 0 10px" }}>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                   </div>
-                  <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>
-                    GOOGLE: SOHBETABİ
-                  </p>
-                  <p style={{ color: "#0066cc", fontSize: "13px", margin: "0 0 10px" }}>
-                    https://www.sohbetabi.com/
-                  </p>
+                  <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>GOOGLE: SOHBETABİ</p>
+                  <p style={{ color: "#0066cc", fontSize: "13px", margin: "0 0 10px" }}>https://www.sohbetabi.com/</p>
                   <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px" }}>
                     Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
                   </p>
                 </div>
               </div>
-
-              {/* Chata girin button — bottom left, small outlined */}
               <div style={{ flexShrink: 0, padding: "8px" }}>
-                <button
-                  className="chata-girin-btn"
-                  onClick={() => setShowLogin(true)}
-                >
+                <button className="chata-girin-btn" onClick={() => setShowLogin(true)}>
                   Chata girin
                 </button>
               </div>
@@ -315,7 +481,7 @@ export default function ChatPage() {
           )}
         </div>
 
-        {/* ── RIGHT: Online users panel ── */}
+        {/* ── RIGHT: Users panel ── */}
         <div
           style={{
             flexShrink: 0,
@@ -330,9 +496,20 @@ export default function ChatPage() {
             className="users-panel"
             style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}
           >
-            <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px" }}>
-              {/* Only show users when logged in */}
-              {isLoggedInView && filteredUsers.length > 0
+            {/* Search (only when logged in) */}
+            {isLoggedInView && (
+              <div style={{ padding: "4px", borderBottom: "1px solid rgba(0,0,0,0.15)", flexShrink: 0 }}>
+                <input
+                  className="nik-input"
+                  placeholder="Nik arama"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px 2px" }}>
+              {isLoggedInView
                 ? filteredUsers.map((user) => (
                     <div
                       key={user.id}
@@ -340,41 +517,38 @@ export default function ChatPage() {
                         display: "flex",
                         alignItems: "center",
                         gap: "4px",
-                        padding: "4px 2px",
-                        fontSize: "12px",
+                        padding: "5px 4px",
                         cursor: "pointer",
                         borderRadius: "4px",
+                        fontSize: "12px",
                       }}
                       onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.4)")}
                       onMouseLeave={(e) => (e.currentTarget.style.background = "")}
                     >
-                      <span
-                        style={{
-                          width: "7px",
-                          height: "7px",
-                          borderRadius: "50%",
-                          background: "#22c55e",
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#222" }}>
+                      {/* Person icon */}
+                      <div style={{
+                        width: "18px", height: "18px", borderRadius: "50%",
+                        background: "#4a6cd4", display: "flex", alignItems: "center",
+                        justifyContent: "center", flexShrink: 0,
+                      }}>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="white">
+                          <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                        </svg>
+                      </div>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#111" }}>
                         {user.username}
                       </span>
                     </div>
                   ))
-                : null /* empty panel when logged-out or no users */ }
+                : null}
             </div>
+
+            {/* Footer */}
             {isLoggedInView && (
-              <div
-                style={{
-                  flexShrink: 0,
-                  borderTop: "1px solid rgba(0,0,0,0.15)",
-                  background: "rgba(255,255,255,0.2)",
-                  padding: "2px 6px",
-                  fontSize: "11px",
-                  color: "#555",
-                }}
-              >
+              <div style={{
+                flexShrink: 0, borderTop: "1px solid rgba(0,0,0,0.15)",
+                background: "rgba(255,255,255,0.2)", padding: "2px 6px", fontSize: "11px", color: "#555",
+              }}>
                 {onlineUsers.length} online
               </div>
             )}
@@ -382,6 +556,10 @@ export default function ChatPage() {
         </div>
       </div>
 
+      {/* Menu drawer */}
+      <MenuDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />
+
+      {/* Login modal */}
       {showLogin && (
         <LoginModal onClose={() => setShowLogin(false)} onJoin={handleJoin} />
       )}
