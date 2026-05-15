@@ -6,17 +6,14 @@ const router = Router();
 
 const GOOGLE_CLIENT_ID = process.env["GOOGLE_CLIENT_ID"]?.trim();
 const GOOGLE_CLIENT_SECRET = process.env["GOOGLE_CLIENT_SECRET"]?.trim();
-const REPLIT_DOMAINS = process.env["REPLIT_DOMAINS"] || "";
-const BASE_DOMAIN = REPLIT_DOMAINS.split(",")[0]?.trim() || "localhost";
-const CALLBACK_URL = process.env["GOOGLE_CALLBACK_URL"] || `https://${BASE_DOMAIN}/api/auth/google/callback`;
-
 if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
   passport.use(
     new GoogleStrategy(
       {
         clientID: GOOGLE_CLIENT_ID,
         clientSecret: GOOGLE_CLIENT_SECRET,
-        callbackURL: CALLBACK_URL,
+        callbackURL: "/api/auth/google/callback",
+        proxy: true,
       },
       (_accessToken, _refreshToken, profile, done) => {
         done(null, {

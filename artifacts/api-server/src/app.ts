@@ -10,6 +10,8 @@ import { passport } from "./routes/auth";
 
 const app: Express = express();
 
+app.set("trust proxy", 1);
+
 app.use(
   pinoHttp({
     logger,
