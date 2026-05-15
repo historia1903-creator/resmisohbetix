@@ -12,10 +12,10 @@ export default function IntroPage() {
             <span className="text-4xl">🇹🇷</span>
             <span className="text-4xl">🇹🇷</span>
           </div>
-          <p className="text-center font-bold text-purple-700 text-base">SohbetAbi</p>
-          <p>SohbetAbi, Türk kullanıcılar için tasarlanmış ücretsiz bir çevrimiçi sohbet platformudur. Anlık mesajlaşma özelliğiyle insanları bir araya getirir.</p>
+          <p className="text-center font-bold text-purple-700 text-base">Sohbetix</p>
+          <p>Sohbetix, Türk kullanıcılar için tasarlanmış ücretsiz bir çevrimiçi sohbet platformudur. Anlık mesajlaşma özelliğiyle insanları bir araya getirir.</p>
           <p>Platformumuzda misafir olarak veya hesabınızla giriş yaparak sohbet odalarına katılabilir, yeni arkadaşlar edinebilir ve keyifli sohbetler yapabilirsiniz.</p>
-          <p>SohbetAbi, güvenli ve eğlenceli bir sohbet ortamı sunmayı hedeflemektedir. Moderatör ekibimiz 7/24 platformu denetlemektedir.</p>
+          <p>Sohbetix, güvenli ve eğlenceli bir sohbet ortamı sunmayı hedeflemektedir. Moderatör ekibimiz 7/24 platformu denetlemektedir.</p>
           <div className="bg-purple-50 rounded p-3 border border-purple-100">
             <p className="font-bold text-purple-800">Özellikler:</p>
             <ul className="mt-2 space-y-1 list-disc list-inside text-gray-700">

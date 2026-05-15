@@ -32,7 +32,7 @@ export default function MenuDrawer({ open, onClose }: MenuDrawerProps) {
       )}
       <div className={`menu-drawer ${open ? "open" : ""}`}>
         <div className="flex justify-between items-center px-5 pb-4 border-b border-white/20">
-          <span className="text-white font-bold text-lg">SohbetAbi</span>
+          <span className="text-white font-bold text-lg">Sohbetix</span>
           <button
             onClick={onClose}
             className="text-white text-2xl leading-none hover:opacity-70"

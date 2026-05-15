@@ -48,8 +48,8 @@ export default function ChatArea({ messages, currentUser, isLoggedIn, onLoginCli
         <span className="text-2xl">🇹🇷</span>
         <span className="text-2xl">🇹🇷</span>
       </div>
-      <p className="font-bold text-sm text-gray-700">GOOGLE: SOHBETABİ</p>
-      <p className="text-blue-600 text-sm">https://www.sohbetabi.com/</p>
+      <p className="font-bold text-sm text-gray-700">GOOGLE: SOHBETİX</p>
+      <p className="text-blue-600 text-sm">https://www.sohbetix.com/</p>
       {!isLoggedIn && (
         <p className="text-red-600 font-bold text-sm mt-3">
           Giriş yasaktır Siz chata giriş yapmak zorundasınız

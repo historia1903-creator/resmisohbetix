@@ -104,8 +104,8 @@ function WelcomeInline() {
         <span style={{ fontSize: "26px" }}>🇹🇷</span>
         <span style={{ fontSize: "26px" }}>🇹🇷</span>
       </div>
-      <p style={{ fontWeight: 700, fontSize: "13px", color: "#111", margin: "0 0 2px" }}>GOOGLE: SOHBETABİ</p>
-      <p style={{ color: "#0066cc", fontSize: "13px", margin: 0 }}>https://www.sohbetabi.com/</p>
+      <p style={{ fontWeight: 700, fontSize: "13px", color: "#111", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
+      <p style={{ color: "#0066cc", fontSize: "13px", margin: 0 }}>https://www.sohbetix.com/</p>
     </div>
   );
 }
@@ -117,11 +117,13 @@ export default function ChatPage() {
   const [username, setUsername] = useState(() => getStoredSession().username);
   const [userSearch, setUserSearch] = useState("");
   const [msgText, setMsgText] = useState("");
+  const [isCaps, setIsCaps] = useState(false);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
@@ -238,34 +240,13 @@ export default function ChatPage() {
           color: "white",
         }}
       >
-        <span style={{ fontWeight: 700, fontSize: "20px", letterSpacing: "0.5px" }}>SohbetAbi</span>
+        <span style={{ fontWeight: 700, fontSize: "20px", letterSpacing: "0.5px" }}>Sohbetix</span>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           {/* Dinle */}
           <button style={{ background: "none", border: "none", color: "white", fontSize: "14px", cursor: "pointer", display: "flex", alignItems: "center", gap: "3px" }}>
             <span style={{ fontSize: "11px" }}>▶</span> Dinle
           </button>
-
-          {/* User badge (when logged in) */}
-          {isLoggedInView && username && (
-            <div style={{
-              display: "flex", alignItems: "center", gap: "5px",
-              background: "rgba(255,255,255,0.15)", borderRadius: "6px",
-              padding: "3px 8px", cursor: "pointer",
-            }}>
-              <div style={{
-                width: "20px", height: "20px", borderRadius: "50%",
-                background: "#4a90d9", display: "flex", alignItems: "center",
-                justifyContent: "center", fontSize: "11px", color: "white", fontWeight: 700,
-              }}>
-                {avatarLetter(username)}
-              </div>
-              <span style={{ fontSize: "13px", maxWidth: "80px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {username}
-              </span>
-              <span style={{ fontSize: "10px" }}>▼</span>
-            </div>
-          )}
 
           {/* Hamburger */}
           <button
@@ -442,7 +423,7 @@ export default function ChatPage() {
                       ref={inputRef}
                       type="text"
                       value={msgText}
-                      onChange={(e) => setMsgText(e.target.value)}
+                      onChange={(e) => setMsgText(isCaps ? e.target.value.toUpperCase() : e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder=""
                       style={{
@@ -453,6 +434,7 @@ export default function ChatPage() {
                         background: "transparent",
                         color: "#222",
                         minWidth: 0,
+                        textTransform: isCaps ? "uppercase" : "none",
                       }}
                     />
                     {/* Emoji inside the box on the right */}
@@ -487,20 +469,51 @@ export default function ChatPage() {
                   </button>
                 </div>
 
-                {/* Bottom toolbar row: A, camera, ▾ */}
+                {/* Bottom toolbar row: A (caps), camera, ▾ */}
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingLeft: "2px" }}>
+                  {/* A — caps lock toggle */}
                   <button
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "15px", color: "#444", fontWeight: 700, padding: "0 2px" }}
-                    title="Yazı biçimi"
+                    onClick={() => { setIsCaps((c) => !c); inputRef.current?.focus(); }}
+                    title={isCaps ? "Büyük harf AÇIK — kapat" : "Büyük harf aç"}
+                    style={{
+                      background: isCaps ? "#3366cc" : "none",
+                      border: isCaps ? "none" : "none",
+                      borderRadius: "3px",
+                      cursor: "pointer",
+                      fontSize: "15px",
+                      color: isCaps ? "white" : "#444",
+                      fontWeight: 700,
+                      padding: isCaps ? "1px 5px" : "0 2px",
+                      transition: "all 0.15s",
+                    }}
                   >
                     A
                   </button>
+
+                  {/* Camera — open file picker */}
                   <button
+                    onClick={() => fileInputRef.current?.click()}
                     style={{ background: "none", border: "none", cursor: "pointer", fontSize: "17px", color: "#444", padding: "0 2px", lineHeight: 1 }}
-                    title="Fotoğraf"
+                    title="Fotoğraf gönder"
                   >
                     📷
                   </button>
+
+                  {/* Hidden file input */}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const name = file.name;
+                      sendMessage.mutate({ data: { username, text: `📷 [${name}]`, room: ROOM } });
+                      e.target.value = "";
+                    }}
+                  />
+
                   <button
                     style={{ background: "none", border: "none", cursor: "pointer", fontSize: "14px", color: "#444", padding: "0 2px" }}
                     title="Daha fazla"
@@ -528,8 +541,8 @@ export default function ChatPage() {
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                   </div>
-                  <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>GOOGLE: SOHBETABİ</p>
-                  <p style={{ color: "#0066cc", fontSize: "13px", margin: "0 0 10px" }}>https://www.sohbetabi.com/</p>
+                  <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
+                  <p style={{ color: "#0066cc", fontSize: "13px", margin: "0 0 10px" }}>https://www.sohbetix.com/</p>
                   <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px" }}>
                     Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
                   </p>

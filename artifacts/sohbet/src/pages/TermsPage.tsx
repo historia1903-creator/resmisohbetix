@@ -9,7 +9,7 @@ export default function TermsPage() {
         <div className="bg-white rounded-lg border border-gray-200 p-4 max-w-2xl mx-auto space-y-4 text-sm text-gray-700">
           <section>
             <h2 className="font-bold text-gray-900 mb-2">1. Genel Hükümler</h2>
-            <p>SohbetAbi platformunu kullanarak bu kullanım sözleşmesini kabul etmiş sayılırsınız. Platform, Türkiye Cumhuriyeti yasalarına tabidir.</p>
+            <p>Sohbetix platformunu kullanarak bu kullanım sözleşmesini kabul etmiş sayılırsınız. Platform, Türkiye Cumhuriyeti yasalarına tabidir.</p>
           </section>
           <section>
             <h2 className="font-bold text-gray-900 mb-2">2. Üyelik Koşulları</h2>
@@ -21,11 +21,11 @@ export default function TermsPage() {
           </section>
           <section>
             <h2 className="font-bold text-gray-900 mb-2">4. Sorumluluk Reddi</h2>
-            <p>SohbetAbi, kullanıcıların paylaştığı içeriklerden sorumlu değildir. Kullanıcılar kendi içeriklerinden tamamen sorumludur.</p>
+            <p>Sohbetix, kullanıcıların paylaştığı içeriklerden sorumlu değildir. Kullanıcılar kendi içeriklerinden tamamen sorumludur.</p>
           </section>
           <section>
             <h2 className="font-bold text-gray-900 mb-2">5. Değişiklikler</h2>
-            <p>SohbetAbi, bu sözleşmeyi önceden bildirimde bulunmaksızın değiştirme hakkını saklı tutar.</p>
+            <p>Sohbetix, bu sözleşmeyi önceden bildirimde bulunmaksızın değiştirme hakkını saklı tutar.</p>
           </section>
         </div>
       </div>

@@ -18,7 +18,7 @@ export default function Header({ username, onLoginClick }: HeaderProps) {
           className="text-white font-bold text-xl tracking-wide"
           onClick={() => navigate("/")}
         >
-          SohbetAbi
+          Sohbetix
         </button>
 
         <div className="flex items-center gap-2">
