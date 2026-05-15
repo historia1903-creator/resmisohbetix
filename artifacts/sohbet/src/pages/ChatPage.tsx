@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
+import EmojiPanel from "@/components/EmojiPanel";
 
 const SESSION_KEY = "sohbet_session";
 const USERNAME_KEY = "sohbet_username";
@@ -110,6 +111,11 @@ function WelcomeInline() {
   );
 }
 
+interface GoogleUser {
+  displayName: string;
+  email: string;
+}
+
 export default function ChatPage() {
   const [showLogin, setShowLogin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -118,6 +124,9 @@ export default function ChatPage() {
   const [userSearch, setUserSearch] = useState("");
   const [msgText, setMsgText] = useState("");
   const [isCaps, setIsCaps] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [googleUser, setGoogleUser] = useState<GoogleUser | null>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -183,6 +192,26 @@ export default function ChatPage() {
     window.addEventListener("beforeunload", handleUnload);
     return () => window.removeEventListener("beforeunload", handleUnload);
   }, [sessionId]);
+
+  // Google OAuth callback detection
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ga = params.get("ga");
+    if (ga === "1") {
+      fetch("/api/auth/me", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((u) => {
+          if (u?.displayName) {
+            setGoogleUser(u);
+            setShowLogin(true);
+          }
+        })
+        .catch(() => {});
+      const url = new URL(window.location.href);
+      url.searchParams.delete("ga");
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, []);
 
   const handleJoin = useCallback(
     async (name: string) => {
@@ -345,6 +374,7 @@ export default function ChatPage() {
                   const isSystem = msg.username === "system";
                   const isJoin = msg.text.startsWith("__join__");
                   const isLeave = msg.text.startsWith("__leave__");
+                  const isImage = msg.text.startsWith("__img__:");
 
                   if (isJoin) {
                     return (
@@ -366,6 +396,8 @@ export default function ChatPage() {
                     return <SystemMsg key={msg.id} text={msg.text} />;
                   }
 
+                  const imgUrl = isImage ? msg.text.replace("__img__:", "") : null;
+
                   return (
                     <div
                       key={msg.id}
@@ -381,9 +413,18 @@ export default function ChatPage() {
                             {formatTime(msg.createdAt)}
                           </span>
                         </div>
-                        <p style={{ margin: "1px 0 0", fontSize: "13px", color: "#111", wordBreak: "break-word", lineHeight: 1.4 }}>
-                          {msg.text}
-                        </p>
+                        {imgUrl ? (
+                          <img
+                            src={imgUrl}
+                            alt="resim"
+                            style={{ maxWidth: "200px", maxHeight: "200px", borderRadius: "6px", marginTop: "4px", display: "block", border: "1px solid #ddd" }}
+                            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                          />
+                        ) : (
+                          <p style={{ margin: "1px 0 0", fontSize: "13px", color: "#111", wordBreak: "break-word", lineHeight: 1.4 }}>
+                            {msg.text}
+                          </p>
+                        )}
                       </div>
                     </div>
                   );
@@ -391,135 +432,141 @@ export default function ChatPage() {
                 <div ref={bottomRef} />
               </div>
 
-              {/* ── Message input bar ── */}
-              <div
-                style={{
-                  flexShrink: 0,
-                  borderTop: "1px solid #d0cce8",
-                  /* rain pattern background — same as chat bg */
-                  backgroundColor: "#dff0fb",
-                  backgroundImage: "repeating-linear-gradient(-55deg, transparent, transparent 18px, rgba(135,206,250,0.35) 18px, rgba(135,206,250,0.35) 19px)",
-                  padding: "6px 6px 4px 6px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "4px",
-                }}
-              >
-                {/* Top row: white input box + emoji  |  Gönder button */}
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  {/* White input box */}
-                  <div style={{
-                    flex: 1,
+              {/* ── Message input bar (position relative for emoji panel) ── */}
+              <div style={{ position: "relative", flexShrink: 0 }}>
+                {/* Emoji panel — floats above input bar */}
+                {showEmoji && (
+                  <EmojiPanel
+                    onSelect={(emoji) => {
+                      setMsgText((t) => t + emoji);
+                      inputRef.current?.focus();
+                    }}
+                    onClose={() => setShowEmoji(false)}
+                  />
+                )}
+
+                <div
+                  style={{
+                    borderTop: "1px solid #d0cce8",
+                    backgroundColor: "#dff0fb",
+                    backgroundImage: "repeating-linear-gradient(-55deg, transparent, transparent 18px, rgba(135,206,250,0.35) 18px, rgba(135,206,250,0.35) 19px)",
+                    padding: "6px 6px 4px 6px",
                     display: "flex",
-                    alignItems: "center",
-                    background: "white",
-                    border: "1px solid #ccc",
-                    borderRadius: "4px",
-                    padding: "0 6px",
-                    minWidth: 0,
-                    height: "36px",
-                  }}>
-                    <input
-                      ref={inputRef}
-                      type="text"
-                      value={msgText}
-                      onChange={(e) => setMsgText(isCaps ? e.target.value.toUpperCase() : e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      placeholder=""
-                      style={{
-                        flex: 1,
-                        border: "none",
-                        outline: "none",
-                        fontSize: "14px",
-                        background: "transparent",
-                        color: "#222",
-                        minWidth: 0,
-                        textTransform: isCaps ? "uppercase" : "none",
-                      }}
-                    />
-                    {/* Emoji inside the box on the right */}
+                    flexDirection: "column",
+                    gap: "4px",
+                  }}
+                >
+                  {/* Top row: white input box + emoji  |  Gönder button */}
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <div style={{
+                      flex: 1, display: "flex", alignItems: "center",
+                      background: "white", border: "1px solid #ccc",
+                      borderRadius: "4px", padding: "0 6px", minWidth: 0, height: "36px",
+                    }}>
+                      <input
+                        ref={inputRef}
+                        type="text"
+                        value={msgText}
+                        onChange={(e) => setMsgText(isCaps ? e.target.value.toUpperCase() : e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder=""
+                        style={{
+                          flex: 1, border: "none", outline: "none", fontSize: "14px",
+                          background: "transparent", color: "#222", minWidth: 0,
+                          textTransform: isCaps ? "uppercase" : "none",
+                        }}
+                      />
+                      {/* Emoji toggle button */}
+                      <button
+                        onClick={() => setShowEmoji((v) => !v)}
+                        style={{
+                          background: showEmoji ? "#f0edff" : "none",
+                          border: "none", cursor: "pointer", fontSize: "18px",
+                          flexShrink: 0, padding: "0 4px", lineHeight: 1, borderRadius: "4px",
+                        }}
+                        title="Emoji"
+                      >
+                        🙂
+                      </button>
+                    </div>
+
+                    {/* Gönder */}
                     <button
-                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", flexShrink: 0, padding: "0 2px", lineHeight: 1 }}
-                      title="Emoji"
+                      onClick={handleSend}
+                      disabled={sendMessage.isPending || !msgText.trim()}
+                      style={{
+                        background: "linear-gradient(135deg, #1a9ee0, #0077bb)",
+                        color: "white", border: "none", borderRadius: "6px",
+                        padding: "0 14px", height: "36px", fontSize: "14px",
+                        fontWeight: 700, cursor: "pointer", flexShrink: 0,
+                        opacity: !msgText.trim() ? 0.65 : 1, whiteSpace: "nowrap",
+                      }}
                     >
-                      🙂
+                      Gönder
                     </button>
                   </div>
 
-                  {/* Gönder — outside the input box */}
-                  <button
-                    onClick={handleSend}
-                    disabled={sendMessage.isPending || !msgText.trim()}
-                    style={{
-                      background: "linear-gradient(135deg, #1a9ee0, #0077bb)",
-                      color: "white",
-                      border: "none",
-                      borderRadius: "6px",
-                      padding: "0 14px",
-                      height: "36px",
-                      fontSize: "14px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      flexShrink: 0,
-                      opacity: !msgText.trim() ? 0.65 : 1,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    Gönder
-                  </button>
-                </div>
+                  {/* Bottom toolbar: A (caps), camera, ▾ */}
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingLeft: "2px" }}>
+                    <button
+                      onClick={() => { setIsCaps((c) => !c); inputRef.current?.focus(); }}
+                      title={isCaps ? "Büyük harf AÇIK — kapat" : "Büyük harf aç"}
+                      style={{
+                        background: isCaps ? "#3366cc" : "none", border: "none",
+                        borderRadius: "3px", cursor: "pointer", fontSize: "15px",
+                        color: isCaps ? "white" : "#444", fontWeight: 700,
+                        padding: isCaps ? "1px 5px" : "0 2px", transition: "all 0.15s",
+                      }}
+                    >
+                      A
+                    </button>
 
-                {/* Bottom toolbar row: A (caps), camera, ▾ */}
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingLeft: "2px" }}>
-                  {/* A — caps lock toggle */}
-                  <button
-                    onClick={() => { setIsCaps((c) => !c); inputRef.current?.focus(); }}
-                    title={isCaps ? "Büyük harf AÇIK — kapat" : "Büyük harf aç"}
-                    style={{
-                      background: isCaps ? "#3366cc" : "none",
-                      border: isCaps ? "none" : "none",
-                      borderRadius: "3px",
-                      cursor: "pointer",
-                      fontSize: "15px",
-                      color: isCaps ? "white" : "#444",
-                      fontWeight: 700,
-                      padding: isCaps ? "1px 5px" : "0 2px",
-                      transition: "all 0.15s",
-                    }}
-                  >
-                    A
-                  </button>
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isUploadingPhoto}
+                      style={{
+                        background: "none", border: "none", cursor: isUploadingPhoto ? "default" : "pointer",
+                        fontSize: "17px", color: isUploadingPhoto ? "#bbb" : "#444",
+                        padding: "0 2px", lineHeight: 1,
+                      }}
+                      title="Fotoğraf gönder"
+                    >
+                      {isUploadingPhoto ? "⏳" : "📷"}
+                    </button>
 
-                  {/* Camera — open file picker */}
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "17px", color: "#444", padding: "0 2px", lineHeight: 1 }}
-                    title="Fotoğraf gönder"
-                  >
-                    📷
-                  </button>
+                    {/* Hidden file input — real upload */}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      style={{ display: "none" }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file || !isLoggedIn) return;
+                        setIsUploadingPhoto(true);
+                        try {
+                          const form = new FormData();
+                          form.append("image", file);
+                          const res = await fetch("/api/upload", { method: "POST", body: form });
+                          if (!res.ok) throw new Error("upload failed");
+                          const { url } = await res.json() as { url: string };
+                          await sendMessage.mutateAsync({ data: { username, text: `__img__:${url}`, room: ROOM } });
+                        } catch {
+                          alert("Fotoğraf yüklenemedi. Lütfen tekrar deneyin.");
+                        } finally {
+                          setIsUploadingPhoto(false);
+                        }
+                      }}
+                    />
 
-                  {/* Hidden file input */}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      const name = file.name;
-                      sendMessage.mutate({ data: { username, text: `📷 [${name}]`, room: ROOM } });
-                      e.target.value = "";
-                    }}
-                  />
-
-                  <button
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: "14px", color: "#444", padding: "0 2px" }}
-                    title="Daha fazla"
-                  >
-                    ▾
-                  </button>
+                    <button
+                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: "14px", color: "#444", padding: "0 2px" }}
+                      title="Daha fazla"
+                    >
+                      ▾
+                    </button>
+                  </div>
                 </div>
               </div>
             </>
@@ -637,7 +684,16 @@ export default function ChatPage() {
 
       {/* Login modal */}
       {showLogin && (
-        <LoginModal onClose={() => setShowLogin(false)} onJoin={handleJoin} />
+        <LoginModal
+          onClose={() => { setShowLogin(false); setGoogleUser(null); }}
+          onJoin={handleJoin}
+          googleUser={googleUser}
+          onGoogleLogout={async () => {
+            await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+            setGoogleUser(null);
+            setShowLogin(false);
+          }}
+        />
       )}
     </div>
   );
