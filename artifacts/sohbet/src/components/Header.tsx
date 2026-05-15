@@ -13,42 +13,39 @@ export default function Header({ username, onLoginClick }: HeaderProps) {
 
   return (
     <>
-      <header className="sohbet-header text-white px-3 py-2 flex items-center justify-between h-12 flex-shrink-0">
+      <header className="sohbet-header text-white flex items-center justify-between px-3 flex-shrink-0" style={{ height: "44px" }}>
         <button
-          className="text-white font-bold text-xl tracking-wide hover:opacity-90"
+          className="text-white font-bold text-xl tracking-wide"
           onClick={() => navigate("/")}
         >
           SohbetAbi
         </button>
 
         <div className="flex items-center gap-2">
-          <button className="flex items-center gap-1 text-sm bg-white/20 hover:bg-white/30 px-2 py-1 rounded text-white transition-colors">
-            <span className="text-xs">▶</span>
-            <span className="hidden sm:inline">Dinle</span>
+          <button className="flex items-center gap-1 text-sm text-white px-2 py-1">
+            <span style={{ fontSize: "11px" }}>▶</span>
+            <span>Dinle</span>
           </button>
 
-          {username ? (
-            <div className="flex items-center gap-1 text-sm bg-white/20 px-2 py-1 rounded cursor-pointer hover:bg-white/30">
-              <span className="text-blue-300">🌐</span>
-              <span className="max-w-[100px] truncate">{username}</span>
-              <span className="text-xs">▼</span>
-            </div>
-          ) : (
+          {username && (
             <button
               onClick={onLoginClick}
-              className="text-sm bg-white/20 hover:bg-white/30 px-3 py-1 rounded text-white transition-colors"
+              className="flex items-center gap-1 text-sm text-white px-2 py-0.5 border border-white/30 rounded"
             >
-              Giriş
+              <span className="text-blue-200 text-xs">🌐</span>
+              <span className="max-w-[90px] truncate text-xs">{username}</span>
+              <span className="text-[10px]">▼</span>
             </button>
           )}
 
           <button
             onClick={() => setMenuOpen(true)}
-            className="flex flex-col gap-1 p-1 hover:bg-white/20 rounded transition-colors"
+            className="flex flex-col gap-1 p-1"
+            aria-label="Menü"
           >
-            <span className="block w-5 h-0.5 bg-white"></span>
-            <span className="block w-5 h-0.5 bg-white"></span>
-            <span className="block w-5 h-0.5 bg-white"></span>
+            <span className="block w-5 h-0.5 bg-white rounded"></span>
+            <span className="block w-5 h-0.5 bg-white rounded"></span>
+            <span className="block w-5 h-0.5 bg-white rounded"></span>
           </button>
         </div>
       </header>
