@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   useGetMessages,
   useGetOnlineUsers,
@@ -47,7 +47,7 @@ export default function ChatPage() {
   const [sessionId, setSessionId] = useState(() => getStoredSession().sessionId);
   const [username, setUsername] = useState(() => getStoredSession().username);
   const [userSearch, setUserSearch] = useState("");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [isLoggedInView, setIsLoggedInView] = useState(false);
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
@@ -64,10 +64,10 @@ export default function ChatPage() {
   const joinChat = useJoinChat();
   const sendMessage = useSendMessage();
 
-  // Auto-scroll to bottom on new messages
+  // Show chat view once logged in
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (isLoggedIn) setIsLoggedInView(true);
+  }, [isLoggedIn]);
 
   // WebSocket
   useEffect(() => {
@@ -111,6 +111,7 @@ export default function ChatPage() {
       setSessionId(result.sessionId);
       setUsername(result.username);
       setShowLogin(false);
+      setIsLoggedInView(true);
       queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
     },
     [joinChat, queryClient]
@@ -130,18 +131,15 @@ export default function ChatPage() {
 
   return (
     <div className="flex flex-col h-screen overflow-hidden" style={{ background: "#fff" }}>
+
       {/* ── Header ── */}
       <Header username={username || undefined} onLoginClick={() => setShowLogin(true)} />
 
-      {/* ── Tab strip + Nik arama on same row ── */}
+      {/* ── Tab strip row ── */}
       <div className="tab-strip flex items-center flex-shrink-0 px-1" style={{ height: "36px" }}>
-        {/* Tab button */}
         <div className="flex-1 flex items-center gap-1 pl-1">
-          <button className="tab-btn">
-            ⊢sohbet⊣
-          </button>
+          <button className="tab-btn">⊢sohbet⊣</button>
         </div>
-        {/* Nik arama — aligned with users panel */}
         <div style={{ width: "110px", paddingRight: "4px", paddingLeft: "4px" }}>
           <input
             className="nik-input"
@@ -152,77 +150,81 @@ export default function ChatPage() {
         </div>
       </div>
 
-      {/* ── Main body: chat left, users right ── */}
-      <div className="flex flex-1 min-h-0 overflow-hidden" style={{ gap: "0" }}>
+      {/* ── Main body ── */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
 
         {/* ── LEFT: Chat column ── */}
-        <div className="flex flex-col flex-1 min-w-0 min-h-0 chat-bg overflow-hidden">
-          {/* Scrollable chat content */}
-          <div className="flex-1 overflow-y-auto chat-scroll">
-            {/* Welcome card */}
-            <div className="welcome-card">
-              <div className="flex justify-center gap-2 mb-1">
-                <span className="text-2xl">🇹🇷</span>
-                <span className="text-2xl">🇹🇷</span>
-                <span className="text-2xl">🇹🇷</span>
-              </div>
-              <p className="text-center text-sm font-bold mb-1" style={{ color: "#5b3a8a", fontFamily: "serif" }}>
-                .Bīsmīllāhīrraḥmāṇīrraḥīm.
-              </p>
-              <div className="flex justify-center gap-2 mb-2">
-                <span className="text-2xl">🇹🇷</span>
-                <span className="text-2xl">🇹🇷</span>
-                <span className="text-2xl">🇹🇷</span>
-              </div>
-              <p className="font-bold text-sm text-gray-800">GOOGLE: SOHBETABİ</p>
-              <p className="text-blue-600 text-sm mb-1">https://www.sohbetabi.com/</p>
-              {!isLoggedIn && (
-                <p className="text-red-600 font-bold text-sm mt-2">
-                  Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
-                </p>
-              )}
-            </div>
+        <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden chat-bg">
 
-            {/* Messages */}
-            {(messages as Msg[]).map((msg) => {
-              const isOwn = msg.username === username;
-              const isAdmin = msg.username === "admin" || msg.username === "system";
-              return (
-                <div
-                  key={msg.id}
-                  className="flex items-start gap-1 px-2 py-0.5 hover:bg-black/5"
-                  style={{ fontSize: "13px" }}
-                >
-                  <span className="text-gray-400 flex-shrink-0 text-[11px] mt-0.5" style={{ width: "34px" }}>
-                    {formatTime(msg.createdAt)}
-                  </span>
-                  <span
-                    className="font-bold flex-shrink-0"
-                    style={{
-                      color: isAdmin ? "#cc0000" : isOwn ? "#7b2ff7" : "#0055aa",
-                    }}
-                  >
-                    {msg.username}:
-                  </span>
-                  <span className="text-gray-800 break-words min-w-0 ml-1">{msg.text}</span>
-                </div>
-              );
-            })}
-            <div ref={bottomRef} />
-          </div>
-
-          {/* Message input or login button */}
-          {isLoggedIn ? (
-            <MessageInput onSend={handleSend} disabled={sendMessage.isPending} />
+          {isLoggedInView ? (
+            /* Logged-in view: scrollable messages */
+            <>
+              <div className="flex-1 overflow-y-auto chat-scroll px-1 py-1">
+                {(messages as Msg[]).map((msg) => {
+                  const isOwn = msg.username === username;
+                  const isAdmin = msg.username === "admin" || msg.username === "system";
+                  return (
+                    <div
+                      key={msg.id}
+                      className="flex items-start gap-1 px-1 py-0.5 hover:bg-black/5 rounded"
+                      style={{ fontSize: "13px" }}
+                    >
+                      <span className="text-gray-400 flex-shrink-0 text-[11px] mt-0.5" style={{ width: "34px" }}>
+                        {formatTime(msg.createdAt)}
+                      </span>
+                      <span
+                        className="font-bold flex-shrink-0"
+                        style={{ color: isAdmin ? "#cc0000" : isOwn ? "#7b2ff7" : "#0055aa" }}
+                      >
+                        {msg.username}:
+                      </span>
+                      <span className="text-gray-800 break-words min-w-0 ml-1">{msg.text}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <MessageInput onSend={handleSend} disabled={sendMessage.isPending} />
+            </>
           ) : (
-            <div className="flex-shrink-0 px-2 py-2 bg-white border-t border-gray-200">
-              <button
-                onClick={() => setShowLogin(true)}
-                className="chata-girin-btn"
-              >
-                Chata girin
-              </button>
-            </div>
+            /* Logged-out view: welcome card fills full height, no messages */
+            <>
+              <div className="flex-1 overflow-hidden p-2">
+                {/* White welcome card — full height */}
+                <div className="welcome-card-full">
+                  <div className="flex justify-center gap-2 mb-1">
+                    <span className="text-2xl">🇹🇷</span>
+                    <span className="text-2xl">🇹🇷</span>
+                    <span className="text-2xl">🇹🇷</span>
+                  </div>
+                  <p
+                    className="text-center text-sm font-bold mb-1"
+                    style={{ color: "#5b3a8a", fontFamily: "serif" }}
+                  >
+                    .Bīsmīllāhīrraḥmāṇīrraḥīm.
+                  </p>
+                  <div className="flex justify-center gap-2 mb-3">
+                    <span className="text-2xl">🇹🇷</span>
+                    <span className="text-2xl">🇹🇷</span>
+                    <span className="text-2xl">🇹🇷</span>
+                  </div>
+                  <p className="font-bold text-sm text-gray-800">GOOGLE: SOHBETABİ</p>
+                  <p className="text-blue-600 text-sm mb-2">https://www.sohbetabi.com/</p>
+                  <p className="text-red-600 font-bold text-sm">
+                    Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
+                  </p>
+                </div>
+              </div>
+
+              {/* Bottom login button — small outlined, bottom-left */}
+              <div className="flex-shrink-0 px-2 py-2" style={{ background: "transparent" }}>
+                <button
+                  onClick={() => setShowLogin(true)}
+                  className="chata-girin-btn"
+                >
+                  Chata girin
+                </button>
+              </div>
+            </>
           )}
         </div>
 
@@ -231,11 +233,10 @@ export default function ChatPage() {
           className="flex-shrink-0 flex flex-col min-h-0"
           style={{ width: "110px", padding: "4px 4px 4px 0" }}
         >
-          <div className="users-panel flex-1 min-h-0 overflow-hidden flex flex-col">
-            {/* User list scroll area */}
+          <div className="users-panel flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className="flex-1 overflow-y-auto chat-scroll p-1">
               {filteredUsers.length === 0 ? (
-                <div className="text-center text-gray-400 text-xs py-3">—</div>
+                <div className="text-xs text-gray-400 text-center py-2">—</div>
               ) : (
                 filteredUsers.map((user) => (
                   <div
@@ -248,7 +249,6 @@ export default function ChatPage() {
                 ))
               )}
             </div>
-            {/* Online count footer */}
             <div className="px-1 py-0.5 border-t border-black/20 bg-white/20 flex-shrink-0">
               <span className="text-xs text-gray-600">{onlineUsers.length} online</span>
             </div>
@@ -256,7 +256,6 @@ export default function ChatPage() {
         </div>
       </div>
 
-      {/* Login modal */}
       {showLogin && (
         <LoginModal onClose={() => setShowLogin(false)} onJoin={handleJoin} />
       )}

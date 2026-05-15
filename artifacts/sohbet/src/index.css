@@ -106,6 +106,16 @@
   box-shadow: 0 1px 4px rgba(0,0,0,0.08);
 }
 
+/* ── Welcome card FULL HEIGHT version (logged-out) ── */
+.welcome-card-full {
+  background: white;
+  border-radius: 10px;
+  height: 100%;
+  padding: 14px 16px 16px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  overflow: hidden;
+}
+
 /* ── Users panel (thick black border + rain bg) ── */
 .users-panel {
   border: 3px solid #1a1a1a;
