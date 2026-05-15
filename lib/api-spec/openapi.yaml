@@ -1,22 +1,24 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: SohbetAbi chat API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: messages
+    description: Chat messages
+  - name: users
+    description: Users
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +26,98 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /messages:
+    get:
+      operationId: getMessages
+      tags: [messages]
+      summary: Get recent messages
+      parameters:
+        - name: room
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+    post:
+      operationId: sendMessage
+      tags: [messages]
+      summary: Send a message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageInput"
+      responses:
+        "201":
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessage"
+
+  /users/online:
+    get:
+      operationId: getOnlineUsers
+      tags: [users]
+      summary: Get online users
+      responses:
+        "200":
+          description: List of online users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OnlineUser"
+
+  /users/join:
+    post:
+      operationId: joinChat
+      tags: [users]
+      summary: Join the chat as guest or user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinInput"
+      responses:
+        "200":
+          description: Joined successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinResult"
+
+  /users/leave:
+    post:
+      operationId: leaveChat
+      tags: [users]
+      summary: Leave the chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveInput"
+      responses:
+        "200":
+          description: Left successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveResult"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +128,71 @@ components:
       required:
         - status
 
+    ChatMessage:
+      type: object
+      required: [id, username, text, createdAt, room]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        text:
+          type: string
+        room:
+          type: string
+        createdAt:
+          type: string
+
+    MessageInput:
+      type: object
+      required: [username, text, room]
+      properties:
+        username:
+          type: string
+        text:
+          type: string
+        room:
+          type: string
+
+    OnlineUser:
+      type: object
+      required: [id, username, joinedAt]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        joinedAt:
+          type: string
+
+    JoinInput:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+        sessionId:
+          type: string
+
+    JoinResult:
+      type: object
+      required: [sessionId, username]
+      properties:
+        sessionId:
+          type: string
+        username:
+          type: string
+
+    LeaveInput:
+      type: object
+      required: [sessionId]
+      properties:
+        sessionId:
+          type: string
+
+    LeaveResult:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
