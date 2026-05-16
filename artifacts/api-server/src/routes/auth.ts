@@ -2,11 +2,18 @@ import { Router } from "express";
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { Strategy as FacebookStrategy } from "passport-facebook";
+import { db, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const router = Router();
 
+function generateAccountId(): string {
+  return String(Math.floor(10000000 + Math.random() * 90000000));
+}
+
 const GOOGLE_CLIENT_ID = process.env["GOOGLE_CLIENT_ID"]?.trim();
 const GOOGLE_CLIENT_SECRET = process.env["GOOGLE_CLIENT_SECRET"]?.trim();
+
 if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
   passport.use(
     new GoogleStrategy(
@@ -16,13 +23,47 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
         callbackURL: "/api/auth/google/callback",
         proxy: true,
       },
-      (_accessToken, _refreshToken, profile, done) => {
-        done(null, {
-          googleId: profile.id,
-          displayName: profile.displayName,
-          email: profile.emails?.[0]?.value || "",
-          photo: profile.photos?.[0]?.value || "",
-        });
+      async (_accessToken, _refreshToken, profile, done) => {
+        try {
+          const googleId = profile.id;
+          let user = await db.query.usersTable.findFirst({
+            where: eq(usersTable.googleId, googleId),
+          });
+          if (!user) {
+            let accountId = generateAccountId();
+            // Ensure uniqueness
+            let existing = await db.query.usersTable.findFirst({
+              where: eq(usersTable.accountId, accountId),
+            });
+            while (existing) {
+              accountId = generateAccountId();
+              existing = await db.query.usersTable.findFirst({
+                where: eq(usersTable.accountId, accountId),
+              });
+            }
+            const [inserted] = await db
+              .insert(usersTable)
+              .values({
+                googleId,
+                username: profile.displayName,
+                accountId,
+                coins: 0,
+              })
+              .returning();
+            user = inserted;
+          }
+          done(null, {
+            googleId,
+            displayName: profile.displayName,
+            email: profile.emails?.[0]?.value || "",
+            photo: profile.photos?.[0]?.value || "",
+            dbUserId: user!.id,
+            accountId: user!.accountId,
+            coins: user!.coins,
+          });
+        } catch (err) {
+          done(err as Error);
+        }
       }
     )
   );
@@ -49,10 +90,10 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
 }
 
 router.get("/auth/me", (req, res) => {
-  const user = (req.session as Record<string, unknown>)?.["passport"] as
-    | { user: { displayName: string; email: string } }
+  const passport = (req.session as unknown as Record<string, unknown>)?.["passport"] as
+    | { user: Record<string, unknown> }
     | undefined;
-  const u = user?.user || (req as Record<string, unknown>)["user"];
+  const u = passport?.user || (req as unknown as Record<string, unknown>)["user"];
   if (u) {
     res.json(u);
   } else {

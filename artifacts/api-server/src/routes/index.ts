@@ -4,6 +4,7 @@ import messagesRouter from "./messages";
 import usersRouter from "./users";
 import uploadRouter from "./upload";
 import authRouter from "./auth";
+import goldRouter from "./gold";
 
 const router: IRouter = Router();
 
@@ -12,5 +13,6 @@ router.use(messagesRouter);
 router.use(usersRouter);
 router.use(uploadRouter);
 router.use(authRouter);
+router.use(goldRouter);
 
 export default router;
