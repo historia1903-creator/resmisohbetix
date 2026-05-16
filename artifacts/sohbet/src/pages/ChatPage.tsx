@@ -12,6 +12,7 @@ import Header from "@/components/Header";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
 import EmojiPanel from "@/components/EmojiPanel";
+import VIPModal from "@/components/VIPModal";
 
 const SESSION_KEY = "sohbet_session";
 const USERNAME_KEY = "sohbet_username";
@@ -143,6 +144,7 @@ export default function ChatPage() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ msgId: number; msgUsername: string; x: number; y: number } | null>(null);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showVIP, setShowVIP] = useState(false);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -370,7 +372,10 @@ export default function ChatPage() {
                   Profil
                 </button>
                 {/* VIP */}
-                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                <button
+                  onClick={() => { setShowProfileMenu(false); setShowVIP(true); }}
+                  style={ddItemStyle}
+                >
                   <span style={{ fontSize: "16px", lineHeight: 1 }}>🪄</span>
                   VIP
                 </button>
@@ -846,6 +851,9 @@ export default function ChatPage() {
           </div>
         </>
       )}
+
+      {/* VIP modal */}
+      {showVIP && <VIPModal onClose={() => setShowVIP(false)} />}
 
       {/* Login modal */}
       {showLogin && (
