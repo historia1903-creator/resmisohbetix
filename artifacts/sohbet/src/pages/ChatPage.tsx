@@ -116,6 +116,20 @@ interface GoogleUser {
   email: string;
 }
 
+const ddItemStyle: React.CSSProperties = {
+  display: "flex", alignItems: "center", gap: "10px",
+  width: "100%", padding: "10px 14px", textAlign: "left",
+  background: "none", border: "none", cursor: "pointer",
+  fontSize: "14px", color: "#222", fontWeight: 400,
+  transition: "background 0.1s",
+};
+
+const ddIconStyle: React.CSSProperties = {
+  width: "20px", height: "20px", borderRadius: "50%",
+  display: "inline-flex", alignItems: "center", justifyContent: "center",
+  flexShrink: 0,
+};
+
 export default function ChatPage() {
   const [showLogin, setShowLogin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -128,6 +142,7 @@ export default function ChatPage() {
   const [googleUser, setGoogleUser] = useState<GoogleUser | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ msgId: number; msgUsername: string; x: number; y: number } | null>(null);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -297,46 +312,120 @@ export default function ChatPage() {
 
       {/* ── User profile bar (only when logged in, between header and tab strip) ── */}
       {isLoggedInView && username && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            height: "32px",
-            flexShrink: 0,
-            paddingRight: "8px",
-            paddingLeft: "8px",
-            background: "linear-gradient(to right, #e8e4f8 0%, #ddd8f0 50%, #e8e0d0 100%)",
-            borderBottom: "1px solid #ccc8e0",
-          }}
-        >
+        <div style={{ position: "relative" }}>
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "5px",
-              cursor: "pointer",
-              padding: "2px 6px",
-              borderRadius: "4px",
+              justifyContent: "flex-end",
+              height: "32px",
+              flexShrink: 0,
+              paddingRight: "8px",
+              paddingLeft: "8px",
+              background: "linear-gradient(to right, #e8e4f8 0%, #ddd8f0 50%, #e8e0d0 100%)",
+              borderBottom: "1px solid #ccc8e0",
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(0,0,0,0.06)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "")}
           >
-            {/* Person icon */}
-            <div style={{
-              width: "20px", height: "20px", borderRadius: "3px",
-              background: "#4a6cd4", display: "flex", alignItems: "center",
-              justifyContent: "center", flexShrink: 0,
-            }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="white">
-                <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
-              </svg>
+            <div
+              onClick={() => setShowProfileMenu((v) => !v)}
+              style={{
+                display: "flex", alignItems: "center", gap: "5px",
+                cursor: "pointer", padding: "2px 8px", borderRadius: "4px",
+                background: showProfileMenu ? "rgba(0,0,0,0.08)" : "transparent",
+                userSelect: "none",
+              }}
+            >
+              <div style={{
+                width: "20px", height: "20px", borderRadius: "3px",
+                background: "#4a6cd4", display: "flex", alignItems: "center",
+                justifyContent: "center", flexShrink: 0,
+              }}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="white">
+                  <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                </svg>
+              </div>
+              <span style={{ fontSize: "13px", color: "#222", fontWeight: 500, maxWidth: "120px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {username}
+              </span>
+              <span style={{ fontSize: "10px", color: "#555" }}>{showProfileMenu ? "▲" : "▼"}</span>
             </div>
-            <span style={{ fontSize: "13px", color: "#222", fontWeight: 500, maxWidth: "120px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {username}
-            </span>
-            <span style={{ fontSize: "10px", color: "#555" }}>▼</span>
           </div>
+
+          {/* ── Profile dropdown menu ── */}
+          {showProfileMenu && (
+            <>
+              {/* backdrop */}
+              <div style={{ position: "fixed", inset: 0, zIndex: 1998 }} onClick={() => setShowProfileMenu(false)} />
+              <div style={{
+                position: "absolute", right: "6px", top: "34px", zIndex: 1999,
+                background: "white", border: "1px solid #d0d0d0",
+                borderRadius: "6px", boxShadow: "0 4px 20px rgba(0,0,0,0.18)",
+                minWidth: "210px", overflow: "hidden",
+              }}>
+                {/* Profil */}
+                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                  <span style={{ ...ddIconStyle, background: "#1a9ee0" }}>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="white"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
+                  </span>
+                  Profil
+                </button>
+                {/* VIP */}
+                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                  <span style={{ fontSize: "16px", lineHeight: 1 }}>🪄</span>
+                  VIP
+                </button>
+                {/* Engellenenler listesi */}
+                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                  <span style={{ ...ddIconStyle, background: "#fff", border: "1.5px solid #999" }}>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="#777"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15H9V8h2v9zm4 0h-2V8h2v9z"/></svg>
+                  </span>
+                  Engellenenler listesi
+                </button>
+                {/* Hesap */}
+                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                  <span style={{ width: "20px", height: "20px", flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24">
+                      <rect x="2" y="2" width="9" height="9" rx="1.5" fill="#4285F4"/>
+                      <rect x="13" y="2" width="9" height="9" rx="1.5" fill="#EA4335"/>
+                      <rect x="2" y="13" width="9" height="9" rx="1.5" fill="#34A853"/>
+                      <rect x="13" y="13" width="9" height="9" rx="1.5" fill="#FBBC05"/>
+                    </svg>
+                  </span>
+                  Hesap
+                </button>
+                {/* Altın */}
+                <button onClick={() => setShowProfileMenu(false)} style={{ ...ddItemStyle, paddingLeft: "42px" }}>
+                  Altın
+                </button>
+                {/* Divider */}
+                <div style={{ height: "1px", background: "#eee", margin: "2px 0" }} />
+                {/* Chatdan çıkış yapın */}
+                <button
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    sessionStorage.removeItem(SESSION_KEY);
+                    sessionStorage.removeItem(USERNAME_KEY);
+                    setSessionId("");
+                    setUsername("");
+                    setIsLoggedInView(false);
+                    if (sessionId) {
+                      fetch("/api/users/leave", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ sessionId }),
+                      }).catch(() => {});
+                    }
+                  }}
+                  style={{ ...ddItemStyle, color: "#1a73e8" }}
+                >
+                  <span style={{ ...ddIconStyle, background: "#1a73e8" }}>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5-5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+                  </span>
+                  Chatdan çıkış yapın
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 
