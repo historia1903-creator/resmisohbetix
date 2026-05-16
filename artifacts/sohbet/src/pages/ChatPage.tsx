@@ -13,6 +13,7 @@ import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
 import EmojiPanel from "@/components/EmojiPanel";
 import VIPModal from "@/components/VIPModal";
+import GoldModal from "@/components/GoldModal";
 
 const SESSION_KEY = "sohbet_session";
 const USERNAME_KEY = "sohbet_username";
@@ -145,6 +146,7 @@ export default function ChatPage() {
   const [ctxMenu, setCtxMenu] = useState<{ msgId: number; msgUsername: string; x: number; y: number } | null>(null);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showVIP, setShowVIP] = useState(false);
+  const [showGold, setShowGold] = useState(false);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -399,7 +401,10 @@ export default function ChatPage() {
                   Hesap
                 </button>
                 {/* Altın */}
-                <button onClick={() => setShowProfileMenu(false)} style={{ ...ddItemStyle, paddingLeft: "42px" }}>
+                <button
+                  onClick={() => { setShowProfileMenu(false); setShowGold(true); }}
+                  style={{ ...ddItemStyle, paddingLeft: "42px" }}
+                >
                   Altın
                 </button>
                 {/* Divider */}
@@ -854,6 +859,9 @@ export default function ChatPage() {
 
       {/* VIP modal */}
       {showVIP && <VIPModal onClose={() => setShowVIP(false)} />}
+
+      {/* Gold modal */}
+      {showGold && <GoldModal onClose={() => setShowGold(false)} />}
 
       {/* Login modal */}
       {showLogin && (
