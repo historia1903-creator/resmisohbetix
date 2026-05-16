@@ -14,6 +14,7 @@ import MenuDrawer from "@/components/MenuDrawer";
 import EmojiPanel from "@/components/EmojiPanel";
 import VIPModal from "@/components/VIPModal";
 import GoldModal from "@/components/GoldModal";
+import AccountModal from "@/components/AccountModal";
 
 const SESSION_KEY = "sohbet_session";
 const USERNAME_KEY = "sohbet_username";
@@ -147,6 +148,7 @@ export default function ChatPage() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showVIP, setShowVIP] = useState(false);
   const [showGold, setShowGold] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -389,7 +391,7 @@ export default function ChatPage() {
                   Engellenenler listesi
                 </button>
                 {/* Hesap */}
-                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                <button onClick={() => { setShowProfileMenu(false); setShowAccount(true); }} style={ddItemStyle}>
                   <span style={{ width: "20px", height: "20px", flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                     <svg width="18" height="18" viewBox="0 0 24 24">
                       <rect x="2" y="2" width="9" height="9" rx="1.5" fill="#4285F4"/>
@@ -862,6 +864,14 @@ export default function ChatPage() {
 
       {/* Gold modal */}
       {showGold && <GoldModal onClose={() => setShowGold(false)} />}
+
+      {/* Account modal */}
+      {showAccount && (
+        <AccountModal
+          onClose={() => setShowAccount(false)}
+          userEmail={googleUser?.email}
+        />
+      )}
 
       {/* Login modal */}
       {showLogin && (
