@@ -1,14 +1,16 @@
+import { useState } from "react";
+
 interface VIPModalProps {
   onClose: () => void;
 }
 
 const sidebarItems = [
-  { label: "My profile", icon: "👤" },
-  { label: "VIP", icon: "🪄", active: true },
-  { label: "Engellenenler listesi", icon: "🚫" },
-  { label: "Altın", icon: "🥇" },
-  { label: "Hesap", icon: "⚙️" },
-  { label: "Üyeler", icon: "👥" },
+  { label: "My profile" },
+  { label: "VIP", active: true },
+  { label: "Engellenenler listesi" },
+  { label: "Altın" },
+  { label: "Hesap" },
+  { label: "Üyeler" },
 ];
 
 const vipBenefits = [
@@ -19,57 +21,59 @@ const vipBenefits = [
   { icon: "🖼️", text: "Hareketli GIF avatarlar yükleyin" },
   { icon: "📷", text: "Diğer üyelerle resim paylaşma" },
   { icon: "😎", text: "Kendinizi ifade etmek için özel VIP emojilerine erişin" },
-  { icon: "⚡", text: "Daha akıcı konuşmalar için rahatlat\u00fclm\u0131\u015f anti-spam koruması" },
+  { icon: "⚡", text: "Daha akıcı konuşmalar için rahatlatılmış anti-spam koruması" },
 ];
 
 const faqItems = [
   {
-    title: "User Profiles",
-    body: "VIP status applies to your entire account, including all additional profiles — no separate subscriptions needed.",
+    title: "Kullanıcı Profilleri",
+    body: "VIP statüsü, tüm ek profiller dahil olmak üzere tüm hesabınıza uygulanır — ayrı abonelik gerekmez.",
   },
   {
-    title: "Chat owners",
-    body: "Chat owners enjoy all VIP features in their chat rooms without buying the subscription. However, they have a crown icon instead of the gold profile icon.",
+    title: "Sohbet sahipleri",
+    body: "Sohbet sahipleri, abonelik satın almadan sohbet odalarında tüm VIP özelliklerinden yararlanır. Ancak altın profil ikonu yerine taç ikonu görüntülenir.",
   },
   {
-    title: "Relaxed anti-flood protection",
-    body: "Regular users can send 5 messages every 10 seconds, while VIP users can send 10 messages every 10 seconds with fewer anti-flood checks and shorter auto-ban durations.",
+    title: "Rahatlatılmış anti-flood koruması",
+    body: "Normal kullanıcılar her 10 saniyede 5 mesaj gönderebilirken, VIP kullanıcılar daha az anti-flood kontrolü ve daha kısa otomatik yasaklama süreleriyle her 10 saniyede 10 mesaj gönderebilir.",
   },
   {
-    title: "Recurring Payments",
-    body: "By subscribing to VIP status, you authorize recurring payments (monthly or yearly) using your chosen payment method until you or Chatovod cancel the subscription.",
+    title: "Yinelenen Ödemeler",
+    body: "VIP statüsüne abone olarak, siz veya Sohbetix aboneliği iptal edene kadar seçtiğiniz ödeme yöntemiyle aylık veya yıllık yinelenen ödemelere yetki vermiş olursunuz.",
   },
   {
-    title: "Subscription Period",
-    body: "The subscription period is based on the original renewal date, even if you provide new payment information and are successfully charged.",
+    title: "Abonelik Süresi",
+    body: "Abonelik süresi, yeni ödeme bilgisi girseniz ve ödeme başarılı olsa dahi orijinal yenileme tarihine göre hesaplanır.",
   },
   {
-    title: "Cancellation",
-    body: "You can cancel your upcoming VIP subscription renewal at any time through the VIP section in your profile. If automatic renewal is already cancelled or disabled, you will not see a cancellation link.",
+    title: "İptal",
+    body: "Gelecek VIP abonelik yenilemesini profiliinizdeki VIP bölümünden istediğiniz zaman iptal edebilirsiniz. Otomatik yenileme zaten iptal edilmişse veya devre dışıysa iptal bağlantısını göremezsiniz.",
   },
   {
-    title: "Gifts",
-    body: "If you gift a VIP status to another user, it will not be automatically renewed at the end of the subscription period.",
+    title: "Hediyeler",
+    body: "Başka bir kullanıcıya VIP statüsü hediye ederseniz, abonelik dönemi sonunda otomatik olarak yenilenmez.",
   },
   {
-    title: "Refunds",
-    body: "Your subscription will remain active until the end of the current billing period, and you will not receive a refund or credit for any remaining days in that period.",
+    title: "İadeler",
+    body: "Aboneliğiniz mevcut fatura dönemi sonuna kadar aktif kalır ve kalan günler için herhangi bir iade veya kredi almazsınız.",
   },
   {
-    title: "Access to Features",
-    body: "You will lose access to all VIP features at the end of your subscription.",
+    title: "Özelliklere Erişim",
+    body: "Aboneliğinizin sona ermesiyle birlikte tüm VIP özelliklerine erişiminizi kaybedersiniz.",
   },
   {
-    title: "No Pause for Inactivity",
-    body: "Not opening the chat room for some time does not pause your subscription, and you will be billed on its original renewal date.",
+    title: "Hareketsizlik Nedeniyle Duraklatma Yok",
+    body: "Sohbet odasını bir süre açmamanız aboneliğinizi duraklatmaz; orijinal yenileme tarihinde ücretlendirilmeye devam edersiniz.",
   },
   {
-    title: "Cancellation does not mean immediate loss of features",
-    body: "When you cancel, you still have access to VIP features until the end of the current billing period.",
+    title: "İptal, özelliklerin hemen kaybolması anlamına gelmez",
+    body: "İptal ettiğinizde, mevcut fatura dönemi sonuna kadar VIP özelliklerine erişmeye devam edersiniz.",
   },
 ];
 
 export default function VIPModal({ onClose }: VIPModalProps) {
+  const [showPricing, setShowPricing] = useState(false);
+
   return (
     <div
       style={{
@@ -83,76 +87,38 @@ export default function VIPModal({ onClose }: VIPModalProps) {
         overflowY: "auto",
       }}
     >
-      {/* Top bar */}
-      <div style={{
-        background: "#4a90d9",
-        height: "4px",
-        flexShrink: 0,
-      }} />
+      {/* Top blue bar */}
+      <div style={{ background: "#4a90d9", height: "4px", flexShrink: 0 }} />
 
-      {/* Close button */}
+      {/* Close bar */}
       <div style={{
-        display: "flex",
-        justifyContent: "flex-end",
-        padding: "8px 12px",
-        flexShrink: 0,
-        background: "white",
-        borderBottom: "1px solid #ddd",
+        display: "flex", justifyContent: "flex-end",
+        padding: "8px 12px", flexShrink: 0,
+        background: "white", borderBottom: "1px solid #ddd",
       }}>
-        <button
-          onClick={onClose}
-          style={{
-            background: "none",
-            border: "none",
-            fontSize: "22px",
-            cursor: "pointer",
-            color: "#555",
-            lineHeight: 1,
-            padding: "0 4px",
-          }}
-          title="Kapat"
-        >
-          ✕
-        </button>
+        <button onClick={onClose} style={{
+          background: "none", border: "none", fontSize: "22px",
+          cursor: "pointer", color: "#555", lineHeight: 1, padding: "0 4px",
+        }}>✕</button>
       </div>
 
-      {/* Main layout: sidebar + content */}
+      {/* Main layout */}
       <div style={{
-        display: "flex",
-        flex: 1,
-        maxWidth: "860px",
-        width: "100%",
-        margin: "0 auto",
-        gap: "0",
-        alignItems: "flex-start",
+        display: "flex", flex: 1, maxWidth: "860px",
+        width: "100%", margin: "0 auto", alignItems: "flex-start",
       }}>
         {/* Sidebar */}
-        <div style={{
-          width: "160px",
-          flexShrink: 0,
-          background: "white",
-          borderRight: "1px solid #e0e0e0",
-          padding: "12px 0",
-          minHeight: "100%",
-        }}
-          className="vip-sidebar"
-        >
+        <div className="vip-sidebar" style={{
+          width: "160px", flexShrink: 0, background: "white",
+          borderRight: "1px solid #e0e0e0", padding: "12px 0", minHeight: "100%",
+        }}>
           {sidebarItems.map((item) => (
-            <div
-              key={item.label}
-              style={{
-                padding: "9px 16px",
-                fontSize: "14px",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "7px",
-                background: item.active ? "#1565c0" : "transparent",
-                color: item.active ? "white" : "#333",
-                fontWeight: item.active ? 600 : 400,
-                borderRadius: "0",
-              }}
-            >
+            <div key={item.label} style={{
+              padding: "9px 16px", fontSize: "14px", cursor: "pointer",
+              background: item.active ? "#1565c0" : "transparent",
+              color: item.active ? "white" : "#333",
+              fontWeight: item.active ? 600 : 400,
+            }}>
               {item.label}
             </div>
           ))}
@@ -160,53 +126,41 @@ export default function VIPModal({ onClose }: VIPModalProps) {
 
         {/* Content */}
         <div style={{
-          flex: 1,
-          padding: "24px 28px",
-          minWidth: 0,
-          background: "white",
-          minHeight: "600px",
+          flex: 1, padding: "24px 28px", minWidth: 0,
+          background: "white", minHeight: "600px",
         }}>
-          {/* VIP status heading */}
           <h2 style={{ fontSize: "20px", fontWeight: 700, color: "#111", margin: "0 0 20px" }}>
             VIP status
           </h2>
 
-          {/* Benefits list */}
+          {/* Benefits */}
           <ul style={{ listStyle: "none", padding: 0, margin: "0 0 24px" }}>
             {vipBenefits.map((b, i) => (
               <li key={i} style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "8px",
-                marginBottom: "9px",
-                fontSize: "14px",
-                color: "#222",
-                lineHeight: 1.45,
+                display: "flex", alignItems: "flex-start", gap: "8px",
+                marginBottom: "9px", fontSize: "14px", color: "#222", lineHeight: 1.45,
               }}>
-                <span style={{ fontSize: "16px", flexShrink: 0, marginTop: "0px" }}>{b.icon}</span>
+                <span style={{ fontSize: "16px", flexShrink: 0 }}>{b.icon}</span>
                 <span>{b.text}</span>
               </li>
             ))}
           </ul>
 
           {/* Buy button */}
-          <button style={{
-            background: "#4caf50",
-            color: "white",
-            border: "none",
-            borderRadius: "5px",
-            padding: "10px 22px",
-            fontSize: "14px",
-            fontWeight: 600,
-            cursor: "pointer",
-            marginBottom: "36px",
-          }}>
+          <button
+            onClick={() => setShowPricing(true)}
+            style={{
+              background: "#4caf50", color: "white", border: "none",
+              borderRadius: "5px", padding: "10px 22px", fontSize: "14px",
+              fontWeight: 600, cursor: "pointer", marginBottom: "36px",
+            }}
+          >
             Buy VIP status
           </button>
 
           {/* FAQ */}
           <h3 style={{ fontSize: "17px", fontWeight: 700, color: "#111", margin: "0 0 16px" }}>
-            VIP FAQ
+            VIP SSS
           </h3>
           {faqItems.map((faq, i) => (
             <div key={i} style={{ marginBottom: "14px" }}>
@@ -219,12 +173,109 @@ export default function VIPModal({ onClose }: VIPModalProps) {
             </div>
           ))}
 
-          {/* Footer */}
-          <p style={{ color: "#aaa", fontSize: "12px", marginTop: "32px" }}>
-            © 2026 Sohbetix
-          </p>
+          <p style={{ color: "#aaa", fontSize: "12px", marginTop: "32px" }}>© 2026 Sohbetix</p>
         </div>
       </div>
+
+      {/* ── Pricing popup ── */}
+      {showPricing && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 4000,
+          background: "rgba(0,0,0,0.45)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          padding: "20px",
+        }}>
+          <div style={{
+            background: "white", borderRadius: "10px",
+            width: "100%", maxWidth: "320px",
+            boxShadow: "0 8px 32px rgba(0,0,0,0.28)",
+            overflow: "hidden",
+          }}>
+            {/* Popup header */}
+            <div style={{
+              padding: "16px 20px 12px",
+              borderBottom: "1px solid #f0f0f0",
+            }}>
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#111" }}>
+                VIP status
+              </h3>
+            </div>
+
+            {/* Monthly option */}
+            <div style={{
+              margin: "16px 16px 10px",
+              border: "2px solid #e0e0e0",
+              borderRadius: "8px",
+              padding: "16px 20px",
+              cursor: "pointer",
+              textAlign: "center",
+            }}>
+              <div style={{ fontSize: "22px", fontWeight: 700, color: "#111" }}>
+                $4,99 per month
+              </div>
+              <div style={{ fontSize: "13px", color: "#888", marginTop: "4px" }}>
+                or 199 coins
+              </div>
+            </div>
+
+            {/* Yearly option */}
+            <div style={{
+              margin: "0 16px 16px",
+              border: "2px solid #e0e0e0",
+              borderRadius: "8px",
+              padding: "16px 20px",
+              cursor: "pointer",
+              textAlign: "center",
+              position: "relative",
+            }}>
+              {/* -35% badge */}
+              <div style={{
+                position: "absolute",
+                top: "-10px",
+                right: "14px",
+                background: "#e53935",
+                color: "white",
+                fontSize: "12px",
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: "10px",
+              }}>
+                -35%
+              </div>
+              <div style={{ fontSize: "22px", fontWeight: 700, color: "#111" }}>
+                $38,99 per year
+              </div>
+              <div style={{ fontSize: "13px", color: "#888", marginTop: "4px" }}>
+                or 1.559 coins
+              </div>
+            </div>
+
+            {/* Bottom: coin balance + Kapat */}
+            <div style={{
+              padding: "12px 20px",
+              borderTop: "1px solid #f0f0f0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "5px", fontSize: "14px", color: "#555" }}>
+                <span style={{ fontSize: "18px" }}>🪙</span>
+                <span style={{ fontWeight: 600 }}>3</span>
+              </div>
+              <button
+                onClick={() => setShowPricing(false)}
+                style={{
+                  background: "none", border: "none",
+                  color: "#1a73e8", fontSize: "14px",
+                  fontWeight: 600, cursor: "pointer", padding: "4px 8px",
+                }}
+              >
+                Kapat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{`
         @media (max-width: 480px) {
