@@ -2,13 +2,19 @@ import { Router } from "express";
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { Strategy as FacebookStrategy } from "passport-facebook";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, loginEventsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 const router = Router();
 
 function generateAccountId(): string {
   return String(Math.floor(10000000 + Math.random() * 90000000));
+}
+
+function getClientIp(req: import("express").Request): string {
+  const xff = req.headers["x-forwarded-for"];
+  if (xff) return (Array.isArray(xff) ? xff[0] : xff.split(",")[0]!).trim();
+  return req.socket.remoteAddress ?? "unknown";
 }
 
 const GOOGLE_CLIENT_ID = process.env["GOOGLE_CLIENT_ID"]?.trim();
@@ -22,40 +28,48 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
         clientSecret: GOOGLE_CLIENT_SECRET,
         callbackURL: "/api/auth/google/callback",
         proxy: true,
+        passReqToCallback: true,
       },
-      async (_accessToken, _refreshToken, profile, done) => {
+      async (req: import("express").Request, _accessToken, _refreshToken, profile, done) => {
         try {
           const googleId = profile.id;
+          const emailFromGoogle = profile.emails?.[0]?.value || "";
           let user = await db.query.usersTable.findFirst({
             where: eq(usersTable.googleId, googleId),
           });
           if (!user) {
             let accountId = generateAccountId();
-            // Ensure uniqueness
-            let existing = await db.query.usersTable.findFirst({
-              where: eq(usersTable.accountId, accountId),
-            });
+            let existing = await db.query.usersTable.findFirst({ where: eq(usersTable.accountId, accountId) });
             while (existing) {
               accountId = generateAccountId();
-              existing = await db.query.usersTable.findFirst({
-                where: eq(usersTable.accountId, accountId),
-              });
+              existing = await db.query.usersTable.findFirst({ where: eq(usersTable.accountId, accountId) });
             }
-            const [inserted] = await db
-              .insert(usersTable)
-              .values({
-                googleId,
-                username: profile.displayName,
-                accountId,
-                coins: 0,
-              })
-              .returning();
+            const [inserted] = await db.insert(usersTable).values({
+              googleId,
+              username: profile.displayName,
+              email: emailFromGoogle,
+              accountId,
+              coins: 0,
+            }).returning();
             user = inserted;
+          } else if (!user.email && emailFromGoogle) {
+            await db.update(usersTable).set({ email: emailFromGoogle }).where(eq(usersTable.id, user.id));
+            user = { ...user, email: emailFromGoogle };
           }
+
+          // Record login event
+          const ip = getClientIp(req);
+          await db.insert(loginEventsTable).values({
+            userId: user!.id,
+            event: "login",
+            ip,
+            userAgent: req.headers["user-agent"] ?? null,
+          });
+
           done(null, {
             googleId,
             displayName: profile.displayName,
-            email: profile.emails?.[0]?.value || "",
+            email: user!.email || emailFromGoogle,
             photo: profile.photos?.[0]?.value || "",
             dbUserId: user!.id,
             accountId: user!.accountId,
@@ -71,41 +85,46 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
   passport.serializeUser((user, done) => done(null, user));
   passport.deserializeUser((user, done) => done(null, user as Express.User));
 
-  router.get(
-    "/auth/google",
-    passport.authenticate("google", { scope: ["profile", "email"] })
-  );
+  router.get("/auth/google", passport.authenticate("google", { scope: ["profile", "email"] }));
 
   router.get(
     "/auth/google/callback",
     passport.authenticate("google", { failureRedirect: "/?ga=fail" }),
-    (req, res) => {
-      res.redirect("/?ga=1");
-    }
+    (req, res) => { res.redirect("/?ga=1"); }
   );
 } else {
-  router.get("/auth/google", (_req, res) => {
-    res.redirect("/?ga=noconfig");
-  });
+  router.get("/auth/google", (_req, res) => { res.redirect("/?ga=noconfig"); });
 }
 
 router.get("/auth/me", (req, res) => {
-  const passport = (req.session as unknown as Record<string, unknown>)?.["passport"] as
+  const p = (req.session as unknown as Record<string, unknown>)?.["passport"] as
     | { user: Record<string, unknown> }
     | undefined;
-  const u = passport?.user || (req as unknown as Record<string, unknown>)["user"];
-  if (u) {
-    res.json(u);
-  } else {
-    res.status(401).json({ error: "Not authenticated" });
-  }
+  const u = p?.user || (req as unknown as Record<string, unknown>)["user"];
+  if (u) { res.json(u); } else { res.status(401).json({ error: "Not authenticated" }); }
 });
 
-router.post("/auth/logout", (req, res) => {
+router.post("/auth/logout", async (req, res) => {
+  // Record logout event if user is authenticated
+  try {
+    const p = (req.session as unknown as Record<string, unknown>)?.["passport"] as
+      | { user: Record<string, unknown> }
+      | undefined;
+    const u = p?.user as Record<string, unknown> | undefined;
+    if (u?.["dbUserId"]) {
+      const xff = req.headers["x-forwarded-for"];
+      const ip = xff ? (Array.isArray(xff) ? xff[0] : xff.split(",")[0]!).trim() : (req.socket.remoteAddress ?? "unknown");
+      await db.insert(loginEventsTable).values({
+        userId: u["dbUserId"] as number,
+        event: "logout",
+        ip,
+        userAgent: req.headers["user-agent"] ?? null,
+      });
+    }
+  } catch { /* ignore */ }
+
   req.logout(() => {
-    req.session.destroy(() => {
-      res.json({ ok: true });
-    });
+    req.session.destroy(() => { res.json({ ok: true }); });
   });
 });
 
@@ -133,11 +152,8 @@ if (FB_APP_ID && FB_APP_SECRET) {
       }
     )
   );
-
   router.get("/auth/facebook", passport.authenticate("facebook", { scope: ["email"] }));
-
-  router.get(
-    "/auth/facebook/callback",
+  router.get("/auth/facebook/callback",
     passport.authenticate("facebook", { failureRedirect: "/?fb=fail" }),
     (_req, res) => { res.redirect("/?ga=1"); }
   );

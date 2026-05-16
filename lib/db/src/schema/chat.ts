@@ -21,6 +21,7 @@ export const usersTable = pgTable("users", {
   googleId: text("google_id").unique(),
   facebookId: text("facebook_id").unique(),
   username: text("username").notNull(),
+  email: text("email"),
   accountId: text("account_id").notNull().unique(),
   coins: integer("coins").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -29,11 +30,30 @@ export const usersTable = pgTable("users", {
 export const goldTransactionsTable = pgTable("gold_transactions", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull().references(() => usersTable.id),
-  type: text("type").notNull(), // 'buy_pending' | 'transfer_sent' | 'transfer_received'
+  type: text("type").notNull(),
   amount: integer("amount").notNull(),
   commission: integer("commission").notNull().default(0),
   description: text("description"),
   counterpartAccountId: text("counterpart_account_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const loginEventsTable = pgTable("login_events", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  event: text("event").notNull(), // 'login' | 'logout'
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const emailChangeTokensTable = pgTable("email_change_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  newEmail: text("new_email").notNull(),
+  token: text("token").notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -47,3 +67,4 @@ export type OnlineUser = typeof onlineUsersTable.$inferSelect;
 
 export type DbUser = typeof usersTable.$inferSelect;
 export type GoldTransaction = typeof goldTransactionsTable.$inferSelect;
+export type LoginEvent = typeof loginEventsTable.$inferSelect;
