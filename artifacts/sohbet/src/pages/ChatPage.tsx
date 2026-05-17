@@ -151,6 +151,8 @@ export default function ChatPage() {
   const [showGold, setShowGold] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [viewProfile, setViewProfile] = useState<{ accountId: string; username: string } | null>(null);
+  const [userListMenu, setUserListMenu] = useState<{ userId: string; uname: string; x: number; y: number } | null>(null);
   const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean }>>({});
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
@@ -433,8 +435,9 @@ export default function ChatPage() {
                 {/* Altın */}
                 <button
                   onClick={() => { setShowProfileMenu(false); setShowGold(true); }}
-                  style={{ ...ddItemStyle, paddingLeft: "42px" }}
+                  style={ddItemStyle}
                 >
+                  <span style={{ fontSize: "16px", lineHeight: 1 }}>🪙</span>
                   Altın
                 </button>
                 {/* Divider */}
@@ -783,36 +786,47 @@ export default function ChatPage() {
 
             <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px 2px" }}>
               {isLoggedInView
-                ? filteredUsers.map((user) => (
-                    <div
-                      key={user.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        padding: "5px 4px",
-                        cursor: "pointer",
-                        borderRadius: "4px",
-                        fontSize: "12px",
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.4)")}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = "")}
-                    >
-                      {/* Person icon */}
-                      <div style={{
-                        width: "18px", height: "18px", borderRadius: "50%",
-                        background: "#4a6cd4", display: "flex", alignItems: "center",
-                        justifyContent: "center", flexShrink: 0,
-                      }}>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="white">
-                          <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
-                        </svg>
+                ? filteredUsers.map((user) => {
+                    const isOwn = user.username === username;
+                    return (
+                      <div
+                        key={user.id}
+                        onClick={(e) => {
+                          if (!isLoggedIn) return;
+                          if (isOwn) {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setUserListMenu({ userId: user.id, uname: user.username, x: rect.left, y: rect.bottom });
+                          } else {
+                            setViewProfile({ accountId: user.id, username: user.username });
+                          }
+                        }}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          padding: "5px 4px",
+                          cursor: "pointer",
+                          borderRadius: "4px",
+                          fontSize: "12px",
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.4)")}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = "")}
+                      >
+                        <div style={{
+                          width: "18px", height: "18px", borderRadius: "50%",
+                          background: isOwn ? "#2e7d32" : "#4a6cd4", display: "flex", alignItems: "center",
+                          justifyContent: "center", flexShrink: 0,
+                        }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="white">
+                            <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                          </svg>
+                        </div>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: isOwn ? "#2e7d32" : "#111", fontWeight: isOwn ? 600 : 400 }}>
+                          {user.username}
+                        </span>
                       </div>
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#111" }}>
-                        {user.username}
-                      </span>
-                    </div>
-                  ))
+                    );
+                  })
                 : null}
             </div>
 
@@ -910,12 +924,90 @@ export default function ChatPage() {
         />
       )}
 
-      {/* Profile modal */}
+      {/* User list popup — own user */}
+      {userListMenu && (
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 2000 }} onClick={() => setUserListMenu(null)} />
+          <div style={{
+            position: "fixed",
+            left: Math.min(userListMenu.x - 10, window.innerWidth - 175),
+            top: Math.min(userListMenu.y + 2, window.innerHeight - 160),
+            zIndex: 2001,
+            background: "white",
+            border: "1px solid #ccc",
+            borderRadius: "8px",
+            boxShadow: "0 6px 24px rgba(0,0,0,0.2)",
+            minWidth: "165px",
+            overflow: "hidden",
+          }}>
+            {/* Header */}
+            <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #eee", background: "#f8f8f8" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <div style={{ width: "28px", height: "28px", borderRadius: "50%", background: "#2e7d32", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="white">
+                    <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                  </svg>
+                </div>
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "#2e7d32", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "110px" }}>
+                  {userListMenu.uname}
+                </span>
+              </div>
+            </div>
+            {/* @Bahset */}
+            <button
+              onClick={() => {
+                setMsgText((t) => `@${userListMenu.uname} ${t}`);
+                setUserListMenu(null);
+                inputRef.current?.focus();
+              }}
+              style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
+              onMouseEnter={e => (e.currentTarget.style.background = "#f0f0f0")}
+              onMouseLeave={e => (e.currentTarget.style.background = "")}
+            >
+              <span style={{ fontSize: "15px" }}>@</span>
+              Bahset
+            </button>
+            {/* Gizli */}
+            <button
+              onClick={() => setUserListMenu(null)}
+              style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
+              onMouseEnter={e => (e.currentTarget.style.background = "#f0f0f0")}
+              onMouseLeave={e => (e.currentTarget.style.background = "")}
+            >
+              <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#e91e8c", display: "inline-block", flexShrink: 0 }} />
+              Gizli
+            </button>
+            {/* Profil */}
+            <button
+              onClick={() => { setUserListMenu(null); setShowProfile(true); }}
+              style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
+              onMouseEnter={e => (e.currentTarget.style.background = "#f0f0f0")}
+              onMouseLeave={e => (e.currentTarget.style.background = "")}
+            >
+              <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#1a9ee0", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="white"><circle cx="12" cy="12" r="2"/><path d="M12 8v-2M12 18v-2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+              </span>
+              Profil
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Profile modal — own */}
       {showProfile && (
         <ProfileModal
           onClose={() => setShowProfile(false)}
           username={username}
           onDeleteAccount={() => { setIsLoggedInView(false); sessionStorage.clear(); }}
+        />
+      )}
+
+      {/* Profile modal — view other user */}
+      {viewProfile && (
+        <ProfileModal
+          onClose={() => setViewProfile(null)}
+          username={viewProfile.username}
+          viewAccountId={viewProfile.accountId}
         />
       )}
 

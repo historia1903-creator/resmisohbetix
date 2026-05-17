@@ -5,6 +5,7 @@ interface ProfileModalProps {
   onClose: () => void;
   username: string;
   onDeleteAccount?: () => void;
+  viewAccountId?: string;
 }
 
 interface ProfileData {
@@ -30,21 +31,27 @@ interface ProfileData {
   lastUsernameChange: string | null;
 }
 
-export default function ProfileModal({ onClose, username, onDeleteAccount }: ProfileModalProps) {
+export default function ProfileModal({ onClose, username, onDeleteAccount, viewAccountId }: ProfileModalProps) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const BASE = (import.meta.env.BASE_URL as string) ?? "/";
 
+  const isOwnProfile = !viewAccountId;
+
   const fetchProfile = async () => {
     try {
-      const r = await fetch(`${BASE}api/profile/me`, { credentials: "include" });
+      const url = isOwnProfile
+        ? `${BASE}api/profile/me`
+        : `${BASE}api/profile/${viewAccountId}`;
+      const opts = isOwnProfile ? { credentials: "include" as RequestCredentials } : {};
+      const r = await fetch(url, opts);
       if (r.ok) setProfile(await r.json() as ProfileData);
     } catch { /* ignore */ }
   };
 
-  useEffect(() => { fetchProfile(); }, []);
+  useEffect(() => { fetchProfile(); }, [viewAccountId]);
 
   const handlePhotoUpload = async (file: File) => {
     setUploading(true);
@@ -60,7 +67,7 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
     finally { setUploading(false); }
   };
 
-  if (showEdit && profile) {
+  if (showEdit && profile && isOwnProfile) {
     return (
       <ProfileEditModal
         profile={profile}
@@ -77,7 +84,6 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "white", display: "flex", flexDirection: "column", fontFamily: "system-ui,sans-serif" }}>
-      {/* Header bar */}
       <div style={{ background: "#1a9ee0", height: "4px", flexShrink: 0 }} />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", borderBottom: "1px solid #eee", flexShrink: 0 }}>
         <span style={{ fontWeight: 700, fontSize: "18px", color: "#333" }}>Sohbetix</span>
@@ -91,7 +97,6 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
           </div>
         ) : (
           <div style={{ maxWidth: "560px", margin: "0 auto" }}>
-            {/* Profile card */}
             <div style={{ display: "flex", gap: "20px", alignItems: "flex-start", marginBottom: "24px", flexWrap: "wrap" }}>
               {/* Left: photo */}
               <div style={{ flexShrink: 0 }}>
@@ -107,22 +112,26 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
                     </svg>
                   )}
                 </div>
-                {/* Photo buttons */}
-                <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <button
-                    onClick={() => fileRef.current?.click()}
-                    disabled={uploading}
-                    style={{ background: "#34a853", color: "white", border: "none", borderRadius: "4px", padding: "8px 12px", fontSize: "13px", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
-                  >
-                    <span>🖼</span> {uploading ? "Yükleniyor..." : "Fotoğrafı değiştirin"}
-                  </button>
-                  <button
-                    onClick={() => setShowEdit(true)}
-                    style={{ background: "#1a73e8", color: "white", border: "none", borderRadius: "4px", padding: "8px 12px", fontSize: "13px", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
-                  >
-                    <span>🔧</span> Profili Düzenle
-                  </button>
-                </div>
+
+                {/* Photo/edit buttons — only for own profile */}
+                {isOwnProfile && (
+                  <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <button
+                      onClick={() => fileRef.current?.click()}
+                      disabled={uploading}
+                      style={{ background: "#34a853", color: "white", border: "none", borderRadius: "4px", padding: "8px 12px", fontSize: "13px", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+                    >
+                      <span>🖼</span> {uploading ? "Yükleniyor..." : "Fotoğrafı değiştirin"}
+                    </button>
+                    <button
+                      onClick={() => setShowEdit(true)}
+                      style={{ background: "#1a73e8", color: "white", border: "none", borderRadius: "4px", padding: "8px 12px", fontSize: "13px", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+                    >
+                      <span>🔧</span> Profili Düzenle
+                    </button>
+                  </div>
+                )}
+
                 <input
                   ref={fileRef}
                   type="file"
@@ -134,7 +143,6 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
 
               {/* Right: info */}
               <div style={{ flex: 1, minWidth: "180px" }}>
-                {/* Username with icon and online badge */}
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "12px" }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="#555">
                     <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
@@ -146,7 +154,6 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
                   <span style={{ background: "#34a853", color: "white", fontSize: "11px", fontWeight: 700, padding: "2px 8px", borderRadius: "3px" }}>ONLİNE</span>
                 </div>
 
-                {/* About */}
                 {profile.about && (
                   <div>
                     <div style={{ fontSize: "13px", fontWeight: 600, color: "#555", marginBottom: "6px" }}>Benim hakkımda:</div>
@@ -156,7 +163,6 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
                   </div>
                 )}
 
-                {/* Extra info */}
                 {(profile.country || profile.gender || profile.maritalStatus) && (
                   <div style={{ marginTop: "12px", display: "flex", gap: "8px", flexWrap: "wrap" }}>
                     {profile.country && <span style={{ fontSize: "13px", color: "#666", background: "#f5f5f5", padding: "3px 8px", borderRadius: "4px" }}>
@@ -171,7 +177,6 @@ export default function ProfileModal({ onClose, username, onDeleteAccount }: Pro
                   </div>
                 )}
 
-                {/* Birth date */}
                 {(profile.birthDay || profile.birthMonth || profile.birthYear) && (
                   <div style={{ marginTop: "8px", fontSize: "13px", color: "#888" }}>
                     🎂 {[profile.birthDay, profile.birthMonth, profile.birthYear].filter(Boolean).join(".")}

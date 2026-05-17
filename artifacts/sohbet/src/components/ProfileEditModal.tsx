@@ -222,17 +222,19 @@ export default function ProfileEditModal({ profile, onBack, onClose, onDeleteAcc
 
           {/* Nick rengi */}
           <div style={{ marginBottom: "14px" }}>
-            <label style={fieldLabel}>Nik rengi (hex kod)</label>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <input
-                type="text"
-                value={nickColor}
-                onChange={e => setNickColor(e.target.value.replace(/^#/, ""))}
-                maxLength={6}
-                style={{ ...fieldInput, width: "120px" }}
-              />
-              <div style={{ width: "32px", height: "32px", borderRadius: "4px", background: `#${nickColor}`, border: "1px solid #ccc" }} />
-              <span style={{ fontSize: "15px", fontWeight: 600, color: `#${nickColor}` }}>Örnek Nick</span>
+            <label style={fieldLabel}>Nik rengi</label>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <div style={{ position: "relative", width: "44px", height: "44px" }}>
+                <input
+                  type="color"
+                  value={`#${nickColor}`}
+                  onChange={e => setNickColor(e.target.value.replace(/^#/, ""))}
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", padding: 0, border: "none" }}
+                />
+                <div style={{ width: "44px", height: "44px", borderRadius: "8px", background: `#${nickColor}`, border: "2px solid #ccc", pointerEvents: "none" }} />
+              </div>
+              <span style={{ fontSize: "15px", fontWeight: 700, color: `#${nickColor}` }}>Örnek Nick</span>
+              <span style={{ fontSize: "12px", color: "#888" }}>#{nickColor}</span>
             </div>
           </div>
           <div style={{ marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
@@ -244,17 +246,19 @@ export default function ProfileEditModal({ profile, onBack, onClose, onDeleteAcc
 
           {/* Yazı rengi */}
           <div style={{ marginBottom: "14px" }}>
-            <label style={fieldLabel}>Yazı rengi (hex kod)</label>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <input
-                type="text"
-                value={textColor}
-                onChange={e => setTextColor(e.target.value.replace(/^#/, ""))}
-                maxLength={6}
-                style={{ ...fieldInput, width: "120px" }}
-              />
-              <div style={{ width: "32px", height: "32px", borderRadius: "4px", background: `#${textColor}`, border: "1px solid #ccc" }} />
+            <label style={fieldLabel}>Yazı rengi</label>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <div style={{ position: "relative", width: "44px", height: "44px" }}>
+                <input
+                  type="color"
+                  value={`#${textColor}`}
+                  onChange={e => setTextColor(e.target.value.replace(/^#/, ""))}
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", padding: 0, border: "none" }}
+                />
+                <div style={{ width: "44px", height: "44px", borderRadius: "8px", background: `#${textColor}`, border: "2px solid #ccc", pointerEvents: "none" }} />
+              </div>
               <span style={{ fontSize: "14px", color: `#${textColor}` }}>Örnek metin</span>
+              <span style={{ fontSize: "12px", color: "#888" }}>#{textColor}</span>
             </div>
           </div>
           <div style={{ marginBottom: "28px", display: "flex", alignItems: "center", gap: "8px" }}>
