@@ -372,101 +372,151 @@ export default function ChatPage() {
     }
   }, [messages, isLoggedInView]);
 
-  // WebSocket
+  // WebSocket with auto-reconnect
   useEffect(() => {
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-    ws.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload.type === "message") {
-          const msg = payload.data as Msg;
-          queryClient.setQueryData(
-            getGetMessagesQueryKey({ room: msg.room }),
-            (old: Msg[]) => [...(old ?? []), msg]
-          );
+    let destroyed = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-          // Handle incoming DM — auto-open tab and track unread
-          const me = usernameRef.current;
-          if (msg.room.startsWith("dm_") && me && msg.room.includes(me) && msg.username !== me) {
-            const otherUser = msg.username;
-            const room = msg.room;
+    function attachHandlers(socket: WebSocket) {
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === "message") {
+            const msg = payload.data as Msg;
+            queryClient.setQueryData(
+              getGetMessagesQueryKey({ room: msg.room }),
+              (old: Msg[]) => [...(old ?? []), msg]
+            );
 
-            // Add tab if not already open
-            setPrivateTabs((prev) => {
-              if (prev.find((t) => t.room === room)) return prev;
-              return [...prev, { room, otherUser }];
-            });
+            // Handle incoming DM — auto-open tab and track unread
+            const me = usernameRef.current;
+            if (msg.room.startsWith("dm_") && me && msg.room.includes(me) && msg.username !== me) {
+              const otherUser = msg.username;
+              const room = msg.room;
 
-            // If not currently viewing this DM, increment unread and show notice
-            if (activeRoomRef.current !== room) {
-              setDmUnread((prev) => {
-                const next = { ...prev, [room]: (prev[room] ?? 0) + 1 };
-                setDmNotice({ room, otherUser, count: next[room] });
-                return next;
+              // Add tab if not already open
+              setPrivateTabs((prev) => {
+                if (prev.find((t) => t.room === room)) return prev;
+                return [...prev, { room, otherUser }];
               });
-            }
-          }
 
-          // Detect @mentions in new messages
-          const mentionMatches = msg.text.match(/@([\w\u00C0-\u024F\u0400-\u04FF\u00B2-\u00B3!?*♥♦♠♣★☆«»™©®]+)/g);
-          if (mentionMatches && mentionMatches.length > 0) {
-            const nicks = mentionMatches.map((m) => m.slice(1));
-            setMentionedUsers((prev) => {
-              const next = new Set(prev);
-              nicks.forEach((n) => next.add(n));
-              return next;
-            });
-            setTimeout(() => {
+              // If not currently viewing this DM, increment unread and show notice
+              if (activeRoomRef.current !== room) {
+                setDmUnread((prev) => {
+                  const next = { ...prev, [room]: (prev[room] ?? 0) + 1 };
+                  setDmNotice({ room, otherUser, count: next[room] });
+                  return next;
+                });
+              }
+            }
+
+            // Detect @mentions in new messages
+            const mentionMatches = msg.text.match(/@([\w\u00C0-\u024F\u0400-\u04FF\u00B2-\u00B3!?*♥♦♠♣★☆«»™©®]+)/g);
+            if (mentionMatches && mentionMatches.length > 0) {
+              const nicks = mentionMatches.map((m) => m.slice(1));
               setMentionedUsers((prev) => {
                 const next = new Set(prev);
-                nicks.forEach((n) => next.delete(n));
+                nicks.forEach((n) => next.add(n));
                 return next;
               });
-            }, 4000);
+              setTimeout(() => {
+                setMentionedUsers((prev) => {
+                  const next = new Set(prev);
+                  nicks.forEach((n) => next.delete(n));
+                  return next;
+                });
+              }, 4000);
+            }
+          } else if (payload.type === "delete") {
+            queryClient.setQueryData(
+              getGetMessagesQueryKey({ room: ROOM }),
+              (old: Msg[]) => (old ?? []).filter((m) => m.id !== payload.data.id)
+            );
+          } else if (payload.type === "users") {
+            queryClient.setQueryData(getGetOnlineUsersQueryKey(), payload.data);
+          } else if (payload.type === "kicked") {
+            const kData = payload.data as { username: string };
+            if (kData.username === usernameRef.current) {
+              sessionStorage.removeItem(SESSION_KEY);
+              sessionStorage.removeItem(USERNAME_KEY);
+              setSessionId("");
+              setUsername("");
+              setIsLoggedInView(false);
+              setKickedNotice(true);
+            }
+          } else if (payload.type === "banned") {
+            const bData = payload.data as { username: string; reason?: string | null; expiresAt?: string | null };
+            if (bData.username === usernameRef.current) {
+              sessionStorage.removeItem(SESSION_KEY);
+              sessionStorage.removeItem(USERNAME_KEY);
+              setSessionId("");
+              setUsername("");
+              setIsLoggedInView(false);
+              setBannedNotice({ reason: bData.reason, expiresAt: bData.expiresAt });
+            }
           }
-        } else if (payload.type === "delete") {
-          queryClient.setQueryData(
-            getGetMessagesQueryKey({ room: ROOM }),
-            (old: Msg[]) => (old ?? []).filter((m) => m.id !== payload.data.id)
-          );
-        } else if (payload.type === "users") {
-          queryClient.setQueryData(getGetOnlineUsersQueryKey(), payload.data);
-        } else if (payload.type === "kicked") {
-          const kData = payload.data as { username: string };
-          if (kData.username === usernameRef.current) {
-            sessionStorage.removeItem(SESSION_KEY);
-            sessionStorage.removeItem(USERNAME_KEY);
-            setSessionId("");
-            setUsername("");
-            setIsLoggedInView(false);
-            setKickedNotice(true);
-          }
-        } else if (payload.type === "banned") {
-          const bData = payload.data as { username: string; reason?: string | null; expiresAt?: string | null };
-          if (bData.username === usernameRef.current) {
-            sessionStorage.removeItem(SESSION_KEY);
-            sessionStorage.removeItem(USERNAME_KEY);
-            setSessionId("");
-            setUsername("");
-            setIsLoggedInView(false);
-            setBannedNotice({ reason: bData.reason, expiresAt: bData.expiresAt });
-          }
-        }
-      } catch {}
-    };
-    ws.onopen = () => {
-      // Refresh online users list as soon as WS is connected
-      queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
-    };
-    ws.onerror = () => {};
-    ws.onclose = () => {
-      // Try to reconnect after 3 seconds if connection drops
-      setTimeout(() => {
+        } catch {}
+      };
+
+      socket.onopen = () => {
+        // On connect: refresh online users + trigger rejoin in case session expired
         queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
-      }, 3000);
+        const { sessionId: sid, username: uname } = getStoredSession();
+        if (sid && uname) {
+          fetch("/api/users/join", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: uname, sessionId: sid }),
+          }).catch(() => {});
+        }
+      };
+
+      socket.onerror = () => {};
+
+      socket.onclose = () => {
+        if (destroyed) return;
+        // Auto-reconnect after 3 seconds
+        reconnectTimer = setTimeout(connect, 3000);
+      };
+    }
+
+    function connect() {
+      if (destroyed) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      attachHandlers(ws);
+    }
+
+    // Reconnect immediately when tab becomes visible again (mobile browsers freeze tabs)
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        connect();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        // WS is alive — just refresh the online list
+        queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
+        const { sessionId: sid, username: uname } = getStoredSession();
+        if (sid && uname) {
+          fetch("/api/users/join", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: uname, sessionId: sid }),
+          }).catch(() => {});
+        }
+      }
     };
-    return () => ws.close();
+
+    connect();
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      destroyed = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
   }, [queryClient]);
 
   // Fetch profile visuals (nick/text colors) for all users
