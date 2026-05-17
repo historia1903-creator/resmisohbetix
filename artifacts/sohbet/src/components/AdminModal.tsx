@@ -57,7 +57,6 @@ export default function AdminModal({ onClose }: Props) {
   const [nickFilter, setNickFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [openDropdown, setOpenDropdown] = useState<number | null>(null);
   const [roleUpdating, setRoleUpdating] = useState<Set<number>>(new Set());
   const [bans, setBans] = useState<BanRecord[]>([]);
   const [bansLoading, setBansLoading] = useState(false);
@@ -122,7 +121,6 @@ export default function AdminModal({ onClose }: Props) {
   const handleSearch = () => void loadUsers(token, nickFilter);
 
   const handleRoleChange = async (userId: number, role: string) => {
-    setOpenDropdown(null);
     setRoleUpdating((prev) => new Set([...prev, userId]));
     try {
       await fetch(`/api/admin/users/${userId}/role?token=${token}`, {
@@ -415,45 +413,23 @@ export default function AdminModal({ onClose }: Props) {
                       {user.lastLoginIp && <div style={{ color: "#888", fontSize: "11px" }}>ip: {user.lastLoginIp}</div>}
                     </td>
 
-                    {/* Group dropdown */}
-                    <td style={{ padding: "10px 8px", verticalAlign: "top", position: "relative" }}>
-                      <button
-                        onClick={() => setOpenDropdown(openDropdown === user.id ? null : user.id)}
+                    {/* Group select */}
+                    <td style={{ padding: "10px 8px", verticalAlign: "top" }}>
+                      <select
+                        value={user.role ?? "user"}
                         disabled={roleUpdating.has(user.id)}
+                        onChange={(e) => void handleRoleChange(user.id, e.target.value)}
                         style={{
                           background: "white", border: "1px solid #ccc", borderRadius: "4px",
-                          padding: "4px 10px", fontSize: "13px", cursor: "pointer",
-                          minWidth: "110px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px",
+                          padding: "5px 8px", fontSize: "13px", cursor: "pointer",
+                          minWidth: "120px", appearance: "auto",
+                          opacity: roleUpdating.has(user.id) ? 0.5 : 1,
                         }}
                       >
-                        <span>{roleUpdating.has(user.id) ? "…" : ROLE_LABELS[user.role] ?? "User"}</span>
-                        <span style={{ fontSize: "10px", color: "#888" }}>▼</span>
-                      </button>
-                      {openDropdown === user.id && (
-                        <>
-                          <div style={{ position: "fixed", inset: 0, zIndex: 200 }} onClick={() => setOpenDropdown(null)} />
-                          <div style={{
-                            position: "absolute", top: "100%", left: 0, zIndex: 201,
-                            background: "white", border: "1px solid #ccc", borderRadius: "4px",
-                            boxShadow: "0 4px 12px rgba(0,0,0,0.15)", minWidth: "130px",
-                          }}>
-                            {["user", "moderator", "administrator"].map((r) => (
-                              <button
-                                key={r}
-                                onClick={() => void handleRoleChange(user.id, r)}
-                                style={{
-                                  display: "block", width: "100%", padding: "9px 14px",
-                                  background: user.role === r ? "#f0f0f0" : "none",
-                                  border: "none", textAlign: "left", cursor: "pointer",
-                                  fontSize: "13px", fontWeight: user.role === r ? 700 : 400, color: "#333",
-                                }}
-                              >
-                                {ROLE_LABELS[r]}
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      )}
+                        <option value="user">User</option>
+                        <option value="moderator">Moderator</option>
+                        <option value="administrator">Administrator</option>
+                      </select>
                     </td>
 
                     {/* Account */}
