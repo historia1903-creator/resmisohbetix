@@ -179,6 +179,10 @@ router.get("/radio/stream", async (req: Request, res: Response) => {
     }
   } catch { /* use hardcoded */ }
 
+  // Disable socket timeout so the long-lived stream is never cut off by Node.js
+  req.socket.setTimeout(0);
+  req.socket.setKeepAlive(true, 5000);
+
   for (const streamUrl of candidates) {
     try {
       const controller = new AbortController();
@@ -194,13 +198,18 @@ router.get("/radio/stream", async (req: Request, res: Response) => {
       res.setHeader("Content-Type", ct || "audio/mpeg");
       res.setHeader("Cache-Control", "no-cache, no-store");
       res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no"); // prevent reverse-proxy buffering
+      res.socket?.setTimeout(0);
       req.on("close", () => controller.abort());
       const reader = upstream.body.getReader();
       try {
         while (!res.destroyed) {
           const { done, value } = await reader.read();
           if (done || !value) break;
-          res.write(value);
+          if (!res.write(value)) {
+            // Wait for drain before writing more (backpressure)
+            await new Promise<void>((resolve) => res.once("drain", resolve));
+          }
         }
       } catch { /* client disconnected */ }
       reader.releaseLock();

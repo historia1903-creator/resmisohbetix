@@ -27,6 +27,11 @@ logger.info("Cleared stale online_users on startup");
 const server = http.createServer(app);
 initWebSocket(server);
 
+// Disable timeouts so long-lived streaming responses (radio proxy) are never cut off
+server.headersTimeout = 0;
+server.requestTimeout = 0;
+server.timeout = 0;
+
 server.listen(port, () => {
   logger.info({ port }, "Server listening");
 });

@@ -143,7 +143,7 @@ function JoinLeaveMsg({ action, uname, time, onClickUser }: { action: "join" | "
   );
 }
 
-// Welcome content inline in chat
+// Welcome content inline in chat — admin notice only (flags/Besmele only on main page)
 function WelcomeInline() {
   return (
     <div style={{ padding: "8px 8px 4px" }}>
@@ -153,6 +153,31 @@ function WelcomeInline() {
         <p style={{ margin: 0, fontSize: "12px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
       </div>
     </div>
+  );
+}
+
+// Main page welcome — flags, Besmele, site info (only shown on logged-out landing)
+function MainPageWelcome() {
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginBottom: "4px" }}>
+        <span style={{ fontSize: "28px" }}>🇹🇷</span>
+        <span style={{ fontSize: "28px" }}>🇹🇷</span>
+        <span style={{ fontSize: "28px" }}>🇹🇷</span>
+      </div>
+      <p style={{ textAlign: "center", fontSize: "13px", fontWeight: 700, color: "#5b3a8a", fontFamily: "serif", margin: "4px 0" }}>
+        .Bīsmīllāhīrraḥmāṇīrraḥīm.
+      </p>
+      <div style={{ display: "flex", justifyContent: "center", gap: "8px", margin: "4px 0 10px" }}>
+        <span style={{ fontSize: "28px" }}>🇹🇷</span>
+        <span style={{ fontSize: "28px" }}>🇹🇷</span>
+        <span style={{ fontSize: "28px" }}>🇹🇷</span>
+      </div>
+      <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
+      <a href="https://sohbetix.com/" target="_blank" rel="noreferrer" style={{ color: "#0066cc", fontSize: "13px", display: "block", margin: "0 0 10px" }}>
+        https://sohbetix.com/
+      </a>
+    </>
   );
 }
 
@@ -621,12 +646,12 @@ export default function ChatPage() {
         musicReconnectRef.current = setTimeout(startStream, delay);
       };
 
-      audio.addEventListener("ended", () => scheduleReconnect(1000));
-      audio.addEventListener("stalled", () => scheduleReconnect(4000));
+      // Reconnect when stream ends (upstream dropped) — no stalled handler to avoid false triggers
+      audio.addEventListener("ended", () => scheduleReconnect(800));
       audio.addEventListener("error", () => {
         if (stopped) return;
         setMusicError(true);
-        scheduleReconnect(3500);
+        scheduleReconnect(3000);
       });
 
       audio.play().catch(() => {
@@ -1455,14 +1480,15 @@ export default function ChatPage() {
             <>
               <div style={{ flex: 1, minHeight: 0, overflow: "hidden", padding: "8px 8px 0" }}>
                 <div className="welcome-card-full">
-                  <div className="admin-notice" style={{ marginBottom: "14px" }}>
-                    <p style={{ margin: "0 0 3px", fontWeight: 800, fontSize: "14px" }}>Dilek Ve Şikayetler İçin..!</p>
-                    <p style={{ margin: "0 0 3px", fontSize: "13px", fontWeight: 600 }}>Bekir · Tek Tabanca · Burak - Kelebek</p>
-                    <p style={{ margin: 0, fontSize: "13px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
-                  </div>
-                  <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px", margin: 0 }}>
+                  <MainPageWelcome />
+                  <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px", margin: "0 0 12px" }}>
                     Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
                   </p>
+                  <div className="admin-notice">
+                    <p style={{ margin: "0 0 3px", fontWeight: 800, fontSize: "13px" }}>Dilek Ve Şikayetler İçin..!</p>
+                    <p style={{ margin: "0 0 3px", fontSize: "12px", fontWeight: 600 }}>Bekir · Tek Tabanca · Burak - Kelebek</p>
+                    <p style={{ margin: 0, fontSize: "12px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
+                  </div>
                 </div>
               </div>
               <div style={{ flexShrink: 0, padding: "8px" }}>
