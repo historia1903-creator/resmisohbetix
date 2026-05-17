@@ -1,13 +1,14 @@
 import { Router } from "express";
-import { db } from "@workspace/db";
+import { db, usersTable } from "@workspace/db";
 import { onlineUsersTable } from "@workspace/db";
 import { JoinChatBody, LeaveChatBody } from "@workspace/api-zod";
 import { broadcastMessage } from "../lib/websocket";
 import { v4 as uuidv4 } from "uuid";
+import { eq, and, isNotNull } from "drizzle-orm";
 
 const router = Router();
 
-router.get("/users/online", async (req, res) => {
+router.get("/users/online", async (_req, res) => {
   const users = await db.select().from(onlineUsersTable);
   res.json(
     users.map((u) => ({
@@ -27,6 +28,15 @@ router.post("/users/join", async (req, res) => {
 
   const sessionId = parsed.data.sessionId || uuidv4();
   const username = parsed.data.username;
+
+  // Check if username is reserved by a deleted account
+  const reservedUser = await db.query.usersTable.findFirst({
+    where: and(eq(usersTable.username, username), isNotNull(usersTable.deletedAt)),
+  });
+  if (reservedUser) {
+    res.status(400).json({ error: "Bu kullanıcı adı rezerve edilmiş. Farklı bir kullanıcı adı seçin." });
+    return;
+  }
 
   await db
     .insert(onlineUsersTable)
@@ -54,9 +64,7 @@ router.post("/users/leave", async (req, res) => {
   }
 
   const { sessionId } = parsed.data;
-  await db.delete(onlineUsersTable).where(
-    (await import("drizzle-orm")).eq(onlineUsersTable.id, sessionId)
-  );
+  await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, sessionId));
 
   const users = await db.select().from(onlineUsersTable);
   broadcastMessage({

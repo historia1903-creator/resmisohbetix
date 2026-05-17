@@ -21,9 +21,28 @@ export const usersTable = pgTable("users", {
   googleId: text("google_id").unique(),
   facebookId: text("facebook_id").unique(),
   username: text("username").notNull(),
+  googleDisplayName: text("google_display_name"),
   email: text("email"),
   accountId: text("account_id").notNull().unique(),
   coins: integer("coins").notNull().default(0),
+  // profile
+  gender: text("gender"),
+  birthDay: integer("birth_day"),
+  birthMonth: integer("birth_month"),
+  birthYear: integer("birth_year"),
+  country: text("country"),
+  maritalStatus: text("marital_status"),
+  about: text("about"),
+  nickColor: text("nick_color").notNull().default("333333"),
+  textColor: text("text_color").notNull().default("333333"),
+  boldNick: integer("bold_nick").notNull().default(0),
+  boldText: integer("bold_text").notNull().default(0),
+  isVip: integer("is_vip").notNull().default(0),
+  photoUrl: text("photo_url"),
+  lastUsernameChange: timestamp("last_username_change"),
+  // account lifecycle
+  deletedAt: timestamp("deleted_at"),
+  recoveryToken: text("recovery_token").unique(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -41,7 +60,7 @@ export const goldTransactionsTable = pgTable("gold_transactions", {
 export const loginEventsTable = pgTable("login_events", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull().references(() => usersTable.id),
-  event: text("event").notNull(), // 'login' | 'logout'
+  event: text("event").notNull(),
   ip: text("ip"),
   userAgent: text("user_agent"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

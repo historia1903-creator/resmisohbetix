@@ -15,6 +15,7 @@ import EmojiPanel from "@/components/EmojiPanel";
 import VIPModal from "@/components/VIPModal";
 import GoldModal from "@/components/GoldModal";
 import AccountModal from "@/components/AccountModal";
+import ProfileModal from "@/components/ProfileModal";
 
 const SESSION_KEY = "sohbet_session";
 const USERNAME_KEY = "sohbet_username";
@@ -149,6 +150,9 @@ export default function ChatPage() {
   const [showVIP, setShowVIP] = useState(false);
   const [showGold, setShowGold] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean }>>({});
+  const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
   );
@@ -207,6 +211,30 @@ export default function ChatPage() {
     ws.onerror = () => {};
     return () => ws.close();
   }, [queryClient, isLoggedIn]);
+
+  // Fetch profile visuals (nick/text colors) for all users
+  useEffect(() => {
+    const fetchVisuals = async () => {
+      try {
+        const r = await fetch("/api/profile/visuals");
+        if (r.ok) setProfileVisuals(await r.json() as typeof profileVisuals);
+      } catch { /* ignore */ }
+    };
+    fetchVisuals();
+    const id = setInterval(fetchVisuals, 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Check URL for ?recovered=1
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("recovered") === "1") {
+      const nick = params.get("nick") ?? "";
+      setRecoveredNotice(`✅ Chatte nik kaydınız başarı ile geri alındı!${nick ? ` (${nick})` : ""}`);
+      window.history.replaceState({}, "", "/");
+      setTimeout(() => setRecoveredNotice(null), 6000);
+    }
+  }, []);
 
   // Leave on unload
   useEffect(() => {
@@ -369,7 +397,7 @@ export default function ChatPage() {
                 minWidth: "210px", overflow: "hidden",
               }}>
                 {/* Profil */}
-                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                <button onClick={() => { setShowProfileMenu(false); setShowProfile(true); }} style={ddItemStyle}>
                   <span style={{ ...ddIconStyle, background: "#1a9ee0" }}>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="white"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
                   </span>
@@ -519,8 +547,13 @@ export default function ChatPage() {
                       <Avatar name={msg.username} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
-                          <span style={{ fontWeight: 700, fontSize: "13px", color: "#3366cc" }}>
+                          <span style={{
+                            fontWeight: profileVisuals[msg.username]?.boldNick ? 700 : 600,
+                            fontSize: "13px",
+                            color: profileVisuals[msg.username]?.nickColor ? `#${profileVisuals[msg.username].nickColor}` : "#3366cc",
+                          }}>
                             {msg.username}
+                            {profileVisuals[msg.username]?.isVip && <span style={{ marginLeft: "4px", background: "#f0a500", color: "white", fontSize: "9px", fontWeight: 700, padding: "1px 3px", borderRadius: "2px", verticalAlign: "middle" }}>VIP</span>}
                           </span>
                           <span style={{ fontSize: "11px", color: "#aaa" }}>
                             {formatTime(msg.createdAt)}
@@ -534,7 +567,11 @@ export default function ChatPage() {
                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                           />
                         ) : (
-                          <p style={{ margin: "1px 0 0", fontSize: "13px", color: "#111", wordBreak: "break-word", lineHeight: 1.4 }}>
+                          <p style={{
+                            margin: "1px 0 0", fontSize: "13px", wordBreak: "break-word", lineHeight: 1.4,
+                            color: profileVisuals[msg.username]?.textColor ? `#${profileVisuals[msg.username].textColor}` : "#111",
+                            fontWeight: profileVisuals[msg.username]?.boldText ? 700 : 400,
+                          }}>
                             {msg.text}
                           </p>
                         )}
@@ -871,6 +908,27 @@ export default function ChatPage() {
           onClose={() => setShowAccount(false)}
           userEmail={googleUser?.email}
         />
+      )}
+
+      {/* Profile modal */}
+      {showProfile && (
+        <ProfileModal
+          onClose={() => setShowProfile(false)}
+          username={username}
+          onDeleteAccount={() => { setIsLoggedInView(false); sessionStorage.clear(); }}
+        />
+      )}
+
+      {/* Recovered notice */}
+      {recoveredNotice && (
+        <div style={{
+          position: "fixed", bottom: "24px", left: "50%", transform: "translateX(-50%)",
+          zIndex: 9999, background: "#2e7d32", color: "white", padding: "14px 24px",
+          borderRadius: "8px", fontSize: "15px", fontWeight: 600, boxShadow: "0 4px 20px rgba(0,0,0,0.3)",
+          maxWidth: "90vw", textAlign: "center",
+        }}>
+          {recoveredNotice}
+        </div>
       )}
 
       {/* Login modal */}

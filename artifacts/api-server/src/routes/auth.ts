@@ -47,6 +47,7 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
             const [inserted] = await db.insert(usersTable).values({
               googleId,
               username: profile.displayName,
+              googleDisplayName: profile.displayName,
               email: emailFromGoogle,
               accountId,
               coins: 0,

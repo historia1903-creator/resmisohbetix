@@ -6,6 +6,7 @@ import uploadRouter from "./upload";
 import authRouter from "./auth";
 import goldRouter from "./gold";
 import accountRouter from "./account";
+import profileRouter from "./profile";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(uploadRouter);
 router.use(authRouter);
 router.use(goldRouter);
 router.use(accountRouter);
+router.use(profileRouter);
 
 export default router;
