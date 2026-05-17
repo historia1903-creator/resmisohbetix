@@ -6,6 +6,7 @@ interface ProfileModalProps {
   username: string;
   onDeleteAccount?: () => void;
   viewAccountId?: string;
+  viewUsername?: string;
 }
 
 interface ProfileData {
@@ -31,27 +32,33 @@ interface ProfileData {
   lastUsernameChange: string | null;
 }
 
-export default function ProfileModal({ onClose, username, onDeleteAccount, viewAccountId }: ProfileModalProps) {
+export default function ProfileModal({ onClose, username, onDeleteAccount, viewAccountId, viewUsername }: ProfileModalProps) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const BASE = (import.meta.env.BASE_URL as string) ?? "/";
 
-  const isOwnProfile = !viewAccountId;
+  const isOwnProfile = !viewAccountId && !viewUsername;
 
   const fetchProfile = async () => {
     try {
-      const url = isOwnProfile
-        ? `${BASE}api/profile/me`
-        : `${BASE}api/profile/${viewAccountId}`;
-      const opts = isOwnProfile ? { credentials: "include" as RequestCredentials } : {};
+      let url: string;
+      let opts: RequestInit = {};
+      if (isOwnProfile) {
+        url = `${BASE}api/profile/me`;
+        opts = { credentials: "include" };
+      } else if (viewUsername) {
+        url = `${BASE}api/profile/username/${encodeURIComponent(viewUsername)}`;
+      } else {
+        url = `${BASE}api/profile/${viewAccountId}`;
+      }
       const r = await fetch(url, opts);
       if (r.ok) setProfile(await r.json() as ProfileData);
     } catch { /* ignore */ }
   };
 
-  useEffect(() => { fetchProfile(); }, [viewAccountId]);
+  useEffect(() => { fetchProfile(); }, [viewAccountId, viewUsername]);
 
   const handlePhotoUpload = async (file: File) => {
     setUploading(true);

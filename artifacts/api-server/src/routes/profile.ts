@@ -106,6 +106,35 @@ router.get("/profile/visuals", async (_req: Request, res: Response) => {
   res.json(map);
 });
 
+// ── GET /api/profile/username/:username — lookup by chat nickname ─
+router.get("/profile/username/:username", async (req: Request, res: Response) => {
+  const { username } = req.params as { username: string };
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.username, username) });
+  if (!user || user.deletedAt) { res.status(404).json({ error: "Profil bulunamadı" }); return; }
+  res.json({
+    id: user.id,
+    username: user.username,
+    googleDisplayName: user.googleDisplayName ?? user.username,
+    email: "",
+    accountId: user.accountId,
+    coins: user.coins,
+    gender: user.gender,
+    birthDay: user.birthDay,
+    birthMonth: user.birthMonth,
+    birthYear: user.birthYear,
+    country: user.country,
+    maritalStatus: user.maritalStatus,
+    about: user.about,
+    nickColor: user.nickColor,
+    textColor: user.textColor,
+    boldNick: user.boldNick === 1 && user.isVip === 1,
+    boldText: user.boldText === 1 && user.isVip === 1,
+    isVip: user.isVip === 1,
+    photoUrl: user.photoUrl,
+    lastUsernameChange: user.lastUsernameChange?.toISOString() ?? null,
+  });
+});
+
 // ── GET /api/profile/:accountId — public profile ─────────────────
 router.get("/profile/:accountId", async (req: Request, res: Response) => {
   const { accountId } = req.params as { accountId: string };

@@ -151,7 +151,7 @@ export default function ChatPage() {
   const [showGold, setShowGold] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  const [viewProfile, setViewProfile] = useState<{ accountId: string; username: string } | null>(null);
+  const [viewProfile, setViewProfile] = useState<{ username: string } | null>(null);
   const [userListMenu, setUserListMenu] = useState<{ userId: string; uname: string; x: number; y: number } | null>(null);
   const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean }>>({});
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
@@ -797,7 +797,7 @@ export default function ChatPage() {
                             const rect = e.currentTarget.getBoundingClientRect();
                             setUserListMenu({ userId: user.id, uname: user.username, x: rect.left, y: rect.bottom });
                           } else {
-                            setViewProfile({ accountId: user.id, username: user.username });
+                            setViewProfile({ username: user.username });
                           }
                         }}
                         style={{
@@ -1007,7 +1007,7 @@ export default function ChatPage() {
         <ProfileModal
           onClose={() => setViewProfile(null)}
           username={viewProfile.username}
-          viewAccountId={viewProfile.accountId}
+          viewUsername={viewProfile.username}
         />
       )}
 

@@ -76,6 +76,13 @@ export const emailChangeTokensTable = pgTable("email_change_tokens", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export const chatProfilesTable = pgTable("chat_profiles", {
+  id: serial("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  nickname: text("nickname").notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export const insertMessageSchema = createInsertSchema(messagesTable).omit({ id: true, createdAt: true });
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
 export type ChatMessage = typeof messagesTable.$inferSelect;
