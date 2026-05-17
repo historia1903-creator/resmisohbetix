@@ -161,7 +161,8 @@ function WelcomeInline() {
         <span style={{ fontSize: "26px" }}>🇹🇷</span>
       </div>
       <p style={{ fontWeight: 700, fontSize: "13px", color: "#111", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
-      <p style={{ color: "#0066cc", fontSize: "13px", margin: 0 }}>https://www.sohbetix.com/</p>
+      <a href="https://sohbetix.com/" target="_blank" rel="noreferrer" style={{ color: "#0066cc", fontSize: "13px", display: "block", marginBottom: "6px" }}>https://sohbetix.com/</a>
+      <p className="neon-complaint">⚠️ Dilek ve Şikayetleriniz için Yönetici kullanıcısı ile iletişime geçin</p>
     </div>
   );
 }
@@ -218,6 +219,8 @@ export default function ChatPage() {
   const [bannedNotice, setBannedNotice] = useState<{ reason?: string | null; expiresAt?: string | null } | null>(null);
   const [modToast, setModToast] = useState<string | null>(null);
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
+  const [mentionNotice, setMentionNotice] = useState<string | null>(null);
+  const [isGoogleUser, setIsGoogleUser] = useState(false);
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
   const [showBlockList, setShowBlockList] = useState(false);
@@ -269,6 +272,14 @@ export default function ChatPage() {
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
   useEffect(() => { privateTabsRef.current = privateTabs; }, [privateTabs]);
   useEffect(() => { usernameRef.current = username; }, [username]);
+
+  // Detect existing Google session (for users who logged in before current page load)
+  useEffect(() => {
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((u: { dbUserId?: number } | null) => { if (u?.dbUserId) setIsGoogleUser(true); })
+      .catch(() => {});
+  }, [sessionId]);
 
   // Load blocked users when session is set
   useEffect(() => {
@@ -431,6 +442,12 @@ export default function ChatPage() {
                   return next;
                 });
               }, 4000);
+              // Notify current user if they were mentioned by someone else
+              const me = usernameRef.current;
+              if (me && nicks.includes(me) && msg.username !== me) {
+                setMentionNotice(msg.username);
+                setTimeout(() => setMentionNotice(null), 5000);
+              }
             }
           } else if (payload.type === "delete") {
             queryClient.setQueryData(
@@ -459,6 +476,12 @@ export default function ChatPage() {
               setIsLoggedInView(false);
               setBannedNotice({ reason: bData.reason, expiresAt: bData.expiresAt });
             }
+          } else if (payload.type === "profile_updated") {
+            // Immediately refresh profile visuals for all users
+            fetch("/api/profile/visuals")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((data) => { if (data) setProfileVisuals(data as Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null; role?: string }>); })
+              .catch(() => {});
           }
         } catch {}
       };
@@ -634,6 +657,7 @@ export default function ChatPage() {
         .then((u) => {
           if (u?.displayName) {
             setGoogleUser(u);
+            setIsGoogleUser(true);
             setShowLogin(true);
           }
         })
@@ -855,7 +879,11 @@ export default function ChatPage() {
                 </button>
                 {/* VIP */}
                 <button
-                  onClick={() => { setShowProfileMenu(false); setShowVIP(true); }}
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    if (!isGoogleUser) { showToast("VIP için Google hesabı ile giriş gereklidir 🔑"); return; }
+                    setShowVIP(true);
+                  }}
                   style={ddItemStyle}
                 >
                   <span style={{ fontSize: "16px", lineHeight: 1 }}>🪄</span>
@@ -879,7 +907,11 @@ export default function ChatPage() {
                   Engellenenler listesi
                 </button>
                 {/* Hesap */}
-                <button onClick={() => { setShowProfileMenu(false); setShowAccount(true); }} style={ddItemStyle}>
+                <button onClick={() => {
+                  setShowProfileMenu(false);
+                  if (!isGoogleUser) { showToast("Hesap için Google hesabı ile giriş gereklidir 🔑"); return; }
+                  setShowAccount(true);
+                }} style={ddItemStyle}>
                   <span style={{ width: "20px", height: "20px", flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                     <svg width="18" height="18" viewBox="0 0 24 24">
                       <rect x="2" y="2" width="9" height="9" rx="1.5" fill="#4285F4"/>
@@ -892,7 +924,11 @@ export default function ChatPage() {
                 </button>
                 {/* Altın */}
                 <button
-                  onClick={() => { setShowProfileMenu(false); setShowGold(true); }}
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    if (!isGoogleUser) { showToast("Altın için Google hesabı ile giriş gereklidir 🔑"); return; }
+                    setShowGold(true);
+                  }}
                   style={ddItemStyle}
                 >
                   <span style={{ fontSize: "16px", lineHeight: 1 }}>🪙</span>
@@ -1105,7 +1141,11 @@ export default function ChatPage() {
                             color: profileVisuals[msg.username]?.textColor ? `#${profileVisuals[msg.username].textColor}` : "#111",
                             fontWeight: profileVisuals[msg.username]?.boldText ? 700 : 400,
                           }}>
-                            {msg.text}
+                            {msg.text.split(/(@[\w\u00C0-\u024F\u0400-\u04FFğüşöçıİĞÜŞÖÇ]+)/g).map((part, pi) =>
+                              /^@/.test(part) ? (
+                                <span key={pi} className="at-mention">{part}</span>
+                              ) : part
+                            )}
                           </p>
                         )}
                       </div>
@@ -1114,6 +1154,29 @@ export default function ChatPage() {
                 })}
                 <div ref={bottomRef} />
               </div>
+
+              {/* ── @Mention notification banner ── */}
+              {mentionNotice && (
+                <div
+                  style={{
+                    flexShrink: 0, cursor: "pointer",
+                    background: "linear-gradient(90deg, #7b2ff7, #a855f7)",
+                    color: "white", fontSize: "12px", fontWeight: 600,
+                    padding: "5px 10px", display: "flex", alignItems: "center", gap: "8px",
+                    boxShadow: "0 -2px 8px rgba(123,47,247,0.35)",
+                    animation: "mentionPulse 0.4s ease",
+                  }}
+                >
+                  <span style={{ fontSize: "15px" }}>📣</span>
+                  <span style={{ flex: 1 }}>
+                    <strong>{mentionNotice}</strong> seni etiketledi — <strong>@{username}</strong>
+                  </span>
+                  <span
+                    onClick={() => setMentionNotice(null)}
+                    style={{ fontSize: "16px", opacity: 0.8, lineHeight: 1, padding: "0 2px" }}
+                  >×</span>
+                </div>
+              )}
 
               {/* ── DM notification banner ── */}
               {dmNotice && (
@@ -1301,8 +1364,9 @@ export default function ChatPage() {
                     <span style={{ fontSize: "28px" }}>🇹🇷</span>
                   </div>
                   <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
-                  <p style={{ color: "#0066cc", fontSize: "13px", margin: "0 0 10px" }}>https://www.sohbetix.com/</p>
-                  <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px" }}>
+                  <a href="https://sohbetix.com/" target="_blank" rel="noreferrer" style={{ color: "#0066cc", fontSize: "13px", display: "block", margin: "0 0 8px" }}>https://sohbetix.com/</a>
+                  <p className="neon-complaint">⚠️ Dilek ve Şikayetleriniz için Yönetici kullanıcısı ile iletişime geçin</p>
+                  <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px", marginTop: "8px" }}>
                     Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
                   </p>
                 </div>
@@ -1822,6 +1886,12 @@ export default function ChatPage() {
           onClose={() => setShowProfile(false)}
           username={username}
           onDeleteAccount={() => { setIsLoggedInView(false); sessionStorage.clear(); }}
+          onVisualsRefresh={() => {
+            fetch("/api/profile/visuals")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((data) => { if (data) setProfileVisuals(data as typeof profileVisuals); })
+              .catch(() => {});
+          }}
         />
       )}
 

@@ -5,6 +5,7 @@ interface ProfileModalProps {
   onClose: () => void;
   username: string;
   onDeleteAccount?: () => void;
+  onVisualsRefresh?: () => void;
   viewAccountId?: string;
   viewUsername?: string;
 }
@@ -32,7 +33,7 @@ interface ProfileData {
   lastUsernameChange: string | null;
 }
 
-export default function ProfileModal({ onClose, username, onDeleteAccount, viewAccountId, viewUsername }: ProfileModalProps) {
+export default function ProfileModal({ onClose, username, onDeleteAccount, onVisualsRefresh, viewAccountId, viewUsername }: ProfileModalProps) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -81,6 +82,7 @@ export default function ProfileModal({ onClose, username, onDeleteAccount, viewA
         onBack={() => { setShowEdit(false); fetchProfile(); }}
         onClose={onClose}
         onDeleteAccount={() => { onClose(); onDeleteAccount?.(); }}
+        onSaved={onVisualsRefresh}
         BASE={BASE}
       />
     );

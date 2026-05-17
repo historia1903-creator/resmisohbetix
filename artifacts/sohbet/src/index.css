@@ -79,6 +79,59 @@
   background: linear-gradient(to right, #b8aaee 0%, #ccc8f0 50%, #d4c8e0 100%);
 }
 
+/* ── Neon complaint text animation ── */
+@keyframes neonPulse {
+  0%, 100% { text-shadow: 0 0 4px #ff0080, 0 0 8px #ff0080, 0 0 16px #ff0080; opacity: 1; }
+  50% { text-shadow: 0 0 2px #ff00cc, 0 0 6px #ff00cc; opacity: 0.75; }
+}
+.neon-complaint {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ff0080;
+  margin: 6px 0 0;
+  animation: neonPulse 2s ease-in-out infinite;
+  letter-spacing: 0.2px;
+}
+
+/* ── @mention glow on user list nick ── */
+@keyframes mentionGlow {
+  0%, 100% { text-shadow: 0 0 6px #7b2ff7, 0 0 12px #7b2ff7; }
+  50% { text-shadow: 0 0 3px #aa66ff; }
+}
+.nick-mentioned {
+  animation: mentionGlow 0.6s ease-in-out 6;
+  border-radius: 3px;
+  background: rgba(123, 47, 247, 0.08);
+  padding: 0 3px;
+}
+.mention-glow {
+  background: rgba(123, 47, 247, 0.12) !important;
+  box-shadow: 0 0 0 1px rgba(123, 47, 247, 0.3);
+  border-radius: 4px;
+  animation: mentionGlow 0.6s ease-in-out 6;
+}
+
+/* ── @mention text highlight ── */
+.at-mention {
+  color: #7b2ff7;
+  font-weight: 700;
+  background: rgba(123, 47, 247, 0.08);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* ── DM pulse (already used by DM banner) ── */
+@keyframes dmPulse {
+  from { transform: translateY(4px); opacity: 0.6; }
+  to   { transform: translateY(0);   opacity: 1;   }
+}
+
+/* ── Mention notice pulse ── */
+@keyframes mentionPulse {
+  from { transform: translateY(4px); opacity: 0.6; }
+  to   { transform: translateY(0);   opacity: 1;   }
+}
+
 /* ── Tab button ── */
 .tab-btn {
   background: linear-gradient(135deg, #3a6bd4 0%, #6a3ad4 100%);

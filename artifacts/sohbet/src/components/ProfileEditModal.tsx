@@ -28,6 +28,7 @@ interface ProfileEditModalProps {
   onBack: () => void;
   onClose: () => void;
   onDeleteAccount: () => void;
+  onSaved?: () => void;
   BASE: string;
 }
 
@@ -40,7 +41,7 @@ const fieldLabel: React.CSSProperties = { display: "block", fontWeight: 600, fon
 const fieldInput: React.CSSProperties = { width: "100%", padding: "10px 14px", border: "1.5px solid #ccc", borderRadius: "6px", fontSize: "14px", background: "white", boxSizing: "border-box" };
 const selectStyle: React.CSSProperties = { padding: "10px 14px", border: "1.5px solid #ccc", borderRadius: "6px", fontSize: "14px", background: "white" };
 
-export default function ProfileEditModal({ profile, onBack, onClose, onDeleteAccount, BASE }: ProfileEditModalProps) {
+export default function ProfileEditModal({ profile, onBack, onClose, onDeleteAccount, onSaved, BASE }: ProfileEditModalProps) {
   const [username, setUsername] = useState(profile.username);
   const [gender, setGender] = useState(profile.gender ?? "");
   const [birthDay, setBirthDay] = useState(profile.birthDay ?? 0);
@@ -90,6 +91,7 @@ export default function ProfileEditModal({ profile, onBack, onClose, onDeleteAcc
       const d = await r.json() as { ok?: boolean; error?: string };
       if (d.ok) {
         setSaveMsg("✅ Değişiklikler kaydedildi!");
+        onSaved?.();
         setTimeout(() => { setSaveMsg(""); onBack(); }, 1200);
       } else {
         setSaveMsg(`❌ ${d.error ?? "Bir hata oluştu."}`);

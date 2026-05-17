@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { db, usersTable } from "@workspace/db";
 import { eq, isNull } from "drizzle-orm";
+import { broadcastMessage } from "../lib/websocket";
 import { randomBytes } from "crypto";
 import multer from "multer";
 import path from "path";
@@ -196,6 +197,8 @@ router.put("/profile", requireAuth, async (req: Request, res: Response) => {
   if (body["boldText"] !== undefined) update.boldText = body["boldText"] ? 1 : 0;
 
   await db.update(usersTable).set(update).where(eq(usersTable.id, user.id));
+  const updatedUsername = update.username ?? user.username;
+  broadcastMessage({ type: "profile_updated", data: { username: updatedUsername } });
   res.json({ ok: true });
 });
 
