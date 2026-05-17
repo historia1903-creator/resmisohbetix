@@ -98,16 +98,26 @@ function UserAvatar({ name, photoUrl, size = 36, square = false }: { name: strin
 // System/event message row
 function SystemMsg({ text }: { text: string }) {
   return (
-    <div
-      style={{
-        fontStyle: "italic",
-        color: "#888",
-        fontSize: "12px",
-        padding: "2px 8px 2px 40px",
-        lineHeight: 1.4,
-      }}
-    >
+    <div style={{ fontStyle: "italic", color: "#888", fontSize: "12px", padding: "2px 8px 2px 40px", lineHeight: 1.4 }}>
       {text}
+    </div>
+  );
+}
+
+// Join / Leave styled message
+function JoinLeaveMsg({ action, uname, time, onClickUser }: { action: "join" | "leave"; uname: string; time: string; onClickUser: (e: React.MouseEvent, name: string) => void }) {
+  return (
+    <div style={{ fontStyle: "italic", color: "#888", fontSize: "12px", padding: "2px 8px 2px 16px", lineHeight: 1.6 }}>
+      {action === "join" ? "Bize katılıyor " : ""}
+      <span
+        onClick={(e) => onClickUser(e, uname)}
+        style={{ color: "#7b4fc9", fontWeight: 700, fontStyle: "normal", cursor: "pointer", textDecoration: "underline dotted" }}
+      >
+        {uname}
+      </span>
+      {action === "leave" ? " bizi terkediyor." : "."}
+      {" "}
+      <span style={{ fontSize: "10px", color: "#bbb", fontStyle: "normal" }}>{time}</span>
     </div>
   );
 }
@@ -172,7 +182,9 @@ export default function ChatPage() {
   const [showAccount, setShowAccount] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [viewProfile, setViewProfile] = useState<{ username: string } | null>(null);
-  const [userListMenu, setUserListMenu] = useState<{ userId: string; uname: string; x: number; y: number } | null>(null);
+  const [targetMenu, setTargetMenu] = useState<{ uname: string; isOwn: boolean; x: number; y: number; photoUrl?: string | null } | null>(null);
+  const [activeRoom, setActiveRoom] = useState<string>("sohbet");
+  const [privateTabs, setPrivateTabs] = useState<Array<{ room: string; otherUser: string }>>([]);
   const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null }>>({});
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
@@ -187,8 +199,8 @@ export default function ChatPage() {
   const isLoggedIn = !!sessionId && !!username;
 
   const { data: messages = [] } = useGetMessages(
-    { room: ROOM },
-    { query: { queryKey: getGetMessagesQueryKey({ room: ROOM }), refetchInterval: 0 } }
+    { room: activeRoom },
+    { query: { queryKey: getGetMessagesQueryKey({ room: activeRoom }), refetchInterval: 0 } }
   );
 
   const { data: onlineUsers = [] } = useGetOnlineUsers({
@@ -217,12 +229,13 @@ export default function ChatPage() {
       try {
         const payload = JSON.parse(event.data);
         if (payload.type === "message") {
+          const msg = payload.data as Msg;
           queryClient.setQueryData(
-            getGetMessagesQueryKey({ room: ROOM }),
-            (old: Msg[]) => [...(old ?? []), payload.data]
+            getGetMessagesQueryKey({ room: msg.room }),
+            (old: Msg[]) => [...(old ?? []), msg]
           );
           // Detect @mentions in new messages
-          const msgData = payload.data as Msg;
+          const msgData = msg;
           const mentionMatches = msgData.text.match(/@([\w\u00C0-\u024F\u0400-\u04FF\u00B2-\u00B3!?*♥♦♠♣★☆«»™©®]+)/g);
           if (mentionMatches && mentionMatches.length > 0) {
             const nicks = mentionMatches.map((m) => m.slice(1));
@@ -278,7 +291,7 @@ export default function ChatPage() {
     }
   }, []);
 
-  // Leave on unload — covers browser close, tab close, navigation
+  // Leave on unload — covers browser close and tab close (NOT tab switch — users can be AFK)
   useEffect(() => {
     const sendLeave = () => {
       if (sessionId) {
@@ -288,16 +301,25 @@ export default function ChatPage() {
     };
     window.addEventListener("beforeunload", sendLeave);
     window.addEventListener("pagehide", sendLeave);
-    // Mobile: when switching app or tab becomes hidden, leave
-    const handleVisibility = () => {
-      if (document.visibilityState === "hidden") sendLeave();
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener("beforeunload", sendLeave);
       window.removeEventListener("pagehide", sendLeave);
-      document.removeEventListener("visibilitychange", handleVisibility);
     };
+  }, [sessionId]);
+
+  // Heartbeat — keep session alive while user is on the page
+  useEffect(() => {
+    if (!sessionId) return;
+    const beat = () => {
+      void fetch("/api/users/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId }),
+      }).catch(() => {});
+    };
+    beat();
+    const id = setInterval(beat, 30_000);
+    return () => clearInterval(id);
   }, [sessionId]);
 
   // Google OAuth callback detection
@@ -334,21 +356,52 @@ export default function ChatPage() {
     [joinChat, queryClient]
   );
 
+  const openPrivateChat = useCallback((otherUser: string) => {
+    const room = `dm_${[username, otherUser].sort().join("__")}`;
+    setPrivateTabs((prev) => prev.find((t) => t.room === room) ? prev : [...prev, { room, otherUser }]);
+    setActiveRoom(room);
+    setTargetMenu(null);
+  }, [username]);
+
+  const closePrivateTab = useCallback((room: string) => {
+    setPrivateTabs((prev) => prev.filter((t) => t.room !== room));
+    setActiveRoom((cur) => cur === room ? "sohbet" : cur);
+  }, []);
+
   const handleSend = useCallback(async () => {
     const text = msgText.trim();
     if (!text) return;
     if (!isLoggedIn) { setShowLogin(true); return; }
     setMsgText("");
-    await sendMessage.mutateAsync({ data: { username, text, room: ROOM } });
-  }, [msgText, isLoggedIn, sendMessage, username]);
+    await sendMessage.mutateAsync({ data: { username, text, room: activeRoom } });
+  }, [msgText, isLoggedIn, sendMessage, username, activeRoom]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") handleSend();
   };
 
-  const filteredUsers = (onlineUsers as User[]).filter((u) =>
+  // For DM tabs, only show the 2 participants
+  const activeDmTab = privateTabs.find((t) => t.room === activeRoom);
+  const baseUsers = activeDmTab
+    ? (onlineUsers as User[]).filter((u) => u.username === username || u.username === activeDmTab.otherUser)
+    : (onlineUsers as User[]);
+  const filteredUsers = baseUsers.filter((u) =>
     u.username.toLowerCase().includes(userSearch.toLowerCase())
   );
+
+  // Handler: show user popup from any click (user list or message)
+  const handleOpenUserMenu = (e: React.MouseEvent, uname: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setTargetMenu({
+      uname,
+      isOwn: uname === username,
+      x: Math.min(rect.left, window.innerWidth - 200),
+      y: Math.min(rect.bottom + 2, window.innerHeight - 180),
+      photoUrl: profileVisuals[uname]?.photoUrl,
+    });
+  };
 
   const PANEL_W = 110;
 
@@ -527,14 +580,42 @@ export default function ChatPage() {
         className="tab-strip"
         style={{ display: "flex", alignItems: "center", height: "36px", flexShrink: 0, padding: "0 4px" }}
       >
-        <div style={{ flex: 1, display: "flex", alignItems: "center", paddingLeft: "4px" }}>
-          <button className="tab-btn">⊢sohbet⊣</button>
+        <div style={{ flex: 1, display: "flex", alignItems: "center", paddingLeft: "4px", gap: "2px", overflow: "hidden" }}>
+          <button
+            className="tab-btn"
+            onClick={() => setActiveRoom("sohbet")}
+            style={{ fontWeight: activeRoom === "sohbet" ? 700 : 400, opacity: activeRoom === "sohbet" ? 1 : 0.7, flexShrink: 0 }}
+          >⊢sohbet⊣</button>
+          {privateTabs.map((tab) => (
+            <div
+              key={tab.room}
+              onClick={() => setActiveRoom(tab.room)}
+              style={{
+                display: "flex", alignItems: "center", gap: "3px", flexShrink: 0,
+                padding: "3px 6px 3px 8px", borderRadius: "4px", cursor: "pointer",
+                background: activeRoom === tab.room ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.15)",
+                border: "1px solid rgba(255,255,255,0.4)",
+                fontSize: "12px", color: "#222", maxWidth: "90px",
+              }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0 }}>
+                <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+              </svg>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "52px", fontWeight: activeRoom === tab.room ? 700 : 400 }}>
+                {tab.otherUser}
+              </span>
+              <span
+                onClick={(e) => { e.stopPropagation(); closePrivateTab(tab.room); }}
+                style={{ fontSize: "14px", color: "#666", lineHeight: 1, cursor: "pointer", padding: "0 1px", flexShrink: 0 }}
+              >×</span>
+            </div>
+          ))}
         </div>
         {/* Right side: "X Online" when logged in, "Nik arama" placeholder otherwise */}
-        <div style={{ width: `${PANEL_W}px`, paddingLeft: "4px", paddingRight: "4px", textAlign: "center" }}>
+        <div style={{ width: `${PANEL_W}px`, paddingLeft: "4px", paddingRight: "4px", textAlign: "center", flexShrink: 0 }}>
           {isLoggedInView ? (
             <span style={{ fontSize: "13px", color: "#444", fontWeight: 500 }}>
-              {onlineUsers.length} Online
+              {activeDmTab ? baseUsers.length : (onlineUsers as User[]).length} Online
             </span>
           ) : (
             <span style={{ fontSize: "13px", color: "#999" }}>Nik arama</span>
@@ -566,17 +647,23 @@ export default function ChatPage() {
 
                   if (isJoin) {
                     return (
-                      <SystemMsg
+                      <JoinLeaveMsg
                         key={msg.id}
-                        text={`Bize katılıyor ${msg.text.replace("__join__", "").trim()}. ${formatTime(msg.createdAt)}`}
+                        action="join"
+                        uname={msg.text.replace("__join__", "").trim()}
+                        time={formatTime(msg.createdAt)}
+                        onClickUser={handleOpenUserMenu}
                       />
                     );
                   }
                   if (isLeave) {
                     return (
-                      <SystemMsg
+                      <JoinLeaveMsg
                         key={msg.id}
-                        text={`Bizi terk ediyor ${msg.text.replace("__leave__", "").trim()}. ${formatTime(msg.createdAt)}`}
+                        action="leave"
+                        uname={msg.text.replace("__leave__", "").trim()}
+                        time={formatTime(msg.createdAt)}
+                        onClickUser={handleOpenUserMenu}
                       />
                     );
                   }
@@ -597,19 +684,28 @@ export default function ChatPage() {
                       }}
                       style={{ display: "flex", gap: "6px", padding: "4px 6px 2px", alignItems: "flex-start", cursor: "context-menu" }}
                     >
-                      <UserAvatar
-                        name={msg.username}
-                        photoUrl={profileVisuals[msg.username]?.photoUrl}
-                        size={36}
-                        square={true}
-                      />
+                      <div
+                        onClick={(e) => isLoggedIn && handleOpenUserMenu(e, msg.username)}
+                        style={{ cursor: isLoggedIn ? "pointer" : "default", flexShrink: 0 }}
+                      >
+                        <UserAvatar
+                          name={msg.username}
+                          photoUrl={profileVisuals[msg.username]?.photoUrl}
+                          size={36}
+                          square={true}
+                        />
+                      </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
-                          <span style={{
-                            fontWeight: profileVisuals[msg.username]?.boldNick ? 700 : 600,
-                            fontSize: "13px",
-                            color: profileVisuals[msg.username]?.nickColor ? `#${profileVisuals[msg.username].nickColor}` : "#3366cc",
-                          }}>
+                          <span
+                            onClick={(e) => isLoggedIn && handleOpenUserMenu(e, msg.username)}
+                            style={{
+                              fontWeight: profileVisuals[msg.username]?.boldNick ? 700 : 600,
+                              fontSize: "13px",
+                              color: profileVisuals[msg.username]?.nickColor ? `#${profileVisuals[msg.username].nickColor}` : "#3366cc",
+                              cursor: isLoggedIn ? "pointer" : "default",
+                            }}
+                          >
                             {msg.username}
                             {profileVisuals[msg.username]?.isVip && <span style={{ marginLeft: "4px", background: "#f0a500", color: "white", fontSize: "9px", fontWeight: 700, padding: "1px 3px", borderRadius: "2px", verticalAlign: "middle" }}>VIP</span>}
                           </span>
@@ -853,12 +949,7 @@ export default function ChatPage() {
                         key={user.id}
                         onClick={(e) => {
                           if (!isLoggedIn) return;
-                          if (isOwn) {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            setUserListMenu({ userId: user.id, uname: user.username, x: rect.left, y: rect.bottom });
-                          } else {
-                            setViewProfile({ username: user.username });
-                          }
+                          handleOpenUserMenu(e, user.username);
                         }}
                         className={mentionedUsers.has(user.username) ? "mention-glow" : ""}
                         style={{
@@ -983,68 +1074,75 @@ export default function ChatPage() {
         />
       )}
 
-      {/* User list popup — own user */}
-      {userListMenu && (
+      {/* User / Message popup — unified for all users */}
+      {targetMenu && (
         <>
-          <div style={{ position: "fixed", inset: 0, zIndex: 2000 }} onClick={() => setUserListMenu(null)} />
+          <div style={{ position: "fixed", inset: 0, zIndex: 2000 }} onClick={() => setTargetMenu(null)} />
           <div style={{
             position: "fixed",
-            left: Math.min(userListMenu.x - 10, window.innerWidth - 175),
-            top: Math.min(userListMenu.y + 2, window.innerHeight - 160),
+            left: Math.min(targetMenu.x, window.innerWidth - 185),
+            top: Math.min(targetMenu.y, window.innerHeight - 175),
             zIndex: 2001,
             background: "white",
-            border: "1px solid #ccc",
-            borderRadius: "8px",
-            boxShadow: "0 6px 24px rgba(0,0,0,0.2)",
-            minWidth: "165px",
+            border: "1px solid #d0c8e8",
+            borderRadius: "10px",
+            boxShadow: "0 8px 32px rgba(100,60,180,0.18)",
+            minWidth: "175px",
             overflow: "hidden",
           }}>
-            {/* Header */}
-            <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #eee", background: "#f8f8f8" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <div style={{ width: "28px", height: "28px", borderRadius: "50%", background: "#2e7d32", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="white">
-                    <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
-                  </svg>
-                </div>
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "#2e7d32", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "110px" }}>
-                  {userListMenu.uname}
+            {/* Header with photo + name */}
+            <div style={{ padding: "10px 14px 8px", borderBottom: "1px solid #eee", background: "linear-gradient(135deg,#f8f4ff,#f0ecff)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <UserAvatar
+                  name={targetMenu.uname}
+                  photoUrl={targetMenu.photoUrl}
+                  size={38}
+                  square={false}
+                />
+                <span style={{ fontSize: "13px", fontWeight: 700, color: targetMenu.isOwn ? "#2e7d32" : "#5533aa", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100px" }}>
+                  {targetMenu.uname}
                 </span>
               </div>
             </div>
             {/* @Bahset */}
             <button
               onClick={() => {
-                setMsgText((t) => `@${userListMenu.uname} ${t}`);
-                setUserListMenu(null);
+                setMsgText((t) => `@${targetMenu.uname} ${t}`);
+                setTargetMenu(null);
                 inputRef.current?.focus();
               }}
               style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
-              onMouseEnter={e => (e.currentTarget.style.background = "#f0f0f0")}
+              onMouseEnter={e => (e.currentTarget.style.background = "#f5f0ff")}
               onMouseLeave={e => (e.currentTarget.style.background = "")}
             >
-              <span style={{ fontSize: "15px" }}>@</span>
+              <span style={{ fontSize: "15px", color: "#5533aa", fontWeight: 700, width: "18px", textAlign: "center" }}>@</span>
               Bahset
             </button>
-            {/* Gizli */}
-            <button
-              onClick={() => setUserListMenu(null)}
-              style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
-              onMouseEnter={e => (e.currentTarget.style.background = "#f0f0f0")}
-              onMouseLeave={e => (e.currentTarget.style.background = "")}
-            >
-              <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#e91e8c", display: "inline-block", flexShrink: 0 }} />
-              Gizli
-            </button>
+            {/* Gizli — only for other users */}
+            {!targetMenu.isOwn && (
+              <button
+                onClick={() => openPrivateChat(targetMenu.uname)}
+                style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
+                onMouseEnter={e => (e.currentTarget.style.background = "#f5f0ff")}
+                onMouseLeave={e => (e.currentTarget.style.background = "")}
+              >
+                <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#e91e8c", display: "inline-block", flexShrink: 0 }} />
+                Gizli
+              </button>
+            )}
             {/* Profil */}
             <button
-              onClick={() => { setUserListMenu(null); setShowProfile(true); }}
+              onClick={() => {
+                setTargetMenu(null);
+                if (targetMenu.isOwn) setShowProfile(true);
+                else setViewProfile({ username: targetMenu.uname });
+              }}
               style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
-              onMouseEnter={e => (e.currentTarget.style.background = "#f0f0f0")}
+              onMouseEnter={e => (e.currentTarget.style.background = "#f5f0ff")}
               onMouseLeave={e => (e.currentTarget.style.background = "")}
             >
               <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#1a9ee0", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="white"><circle cx="12" cy="12" r="2"/><path d="M12 8v-2M12 18v-2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="white"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
               </span>
               Profil
             </button>

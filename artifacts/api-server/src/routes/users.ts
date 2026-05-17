@@ -8,6 +8,28 @@ import { eq, and, isNotNull } from "drizzle-orm";
 
 const router = Router();
 
+// In-memory heartbeat tracker: sessionId → last ping timestamp
+const lastSeen = new Map<string, number>();
+
+// Cleanup stale sessions every 60s (removes sessions not seen in 90s)
+setInterval(async () => {
+  const cutoff = Date.now() - 90_000;
+  const staleIds: string[] = [];
+  for (const [id, ts] of lastSeen.entries()) {
+    if (ts < cutoff) staleIds.push(id);
+  }
+  if (staleIds.length === 0) return;
+  for (const id of staleIds) {
+    await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, id));
+    lastSeen.delete(id);
+  }
+  const users = await db.select().from(onlineUsersTable);
+  broadcastMessage({
+    type: "users",
+    data: users.map((u) => ({ id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString() })),
+  });
+}, 60_000);
+
 type SessionUser = { dbUserId: number; accountId: string };
 
 function getSessionUser(req: Request): SessionUser | null {
@@ -73,6 +95,9 @@ router.post("/users/join", async (req, res) => {
     .values({ id: sessionId, username })
     .onConflictDoNothing();
 
+  // Track heartbeat
+  lastSeen.set(sessionId, Date.now());
+
   const users = await db.select().from(onlineUsersTable);
   broadcastMessage({
     type: "users",
@@ -86,6 +111,15 @@ router.post("/users/join", async (req, res) => {
   res.json({ sessionId, username });
 });
 
+router.post("/users/heartbeat", async (req, res) => {
+  const body = req.body as Record<string, unknown>;
+  const sessionId = String(body["sessionId"] ?? "");
+  if (sessionId && lastSeen.has(sessionId)) {
+    lastSeen.set(sessionId, Date.now());
+  }
+  res.json({ ok: true });
+});
+
 router.post("/users/leave", async (req, res) => {
   const parsed = LeaveChatBody.safeParse(req.body);
   if (!parsed.success) {
@@ -94,6 +128,7 @@ router.post("/users/leave", async (req, res) => {
   }
 
   const { sessionId } = parsed.data;
+  lastSeen.delete(sessionId);
   await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, sessionId));
 
   const users = await db.select().from(onlineUsersTable);
