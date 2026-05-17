@@ -93,7 +93,7 @@ export default function AdminModal({ onClose }: Props) {
   useEffect(() => {
     if (phase !== "panel" || !token) return undefined;
     void loadUsers(token);
-    const interval = setInterval(() => { void loadUsers(token, nickFilter); }, 30_000);
+    const interval = setInterval(() => { void loadUsers(token, nickFilter); }, 120_000);
     return () => clearInterval(interval);
   }, [phase, token, loadUsers, nickFilter]);
 

@@ -363,13 +363,15 @@ export default function ChatPage() {
 
   const { data: messages = [] } = useGetMessages(
     { room: activeRoom },
-    { query: { queryKey: getGetMessagesQueryKey({ room: activeRoom }), refetchInterval: 0 } }
+    { query: { queryKey: getGetMessagesQueryKey({ room: activeRoom }), refetchInterval: 0, refetchOnWindowFocus: false, staleTime: Infinity } }
   );
 
   const { data: onlineUsers = [] } = useGetOnlineUsers({
     query: {
       queryKey: getGetOnlineUsersQueryKey(),
-      refetchInterval: isLoggedIn ? 5000 : false,
+      refetchInterval: false,
+      refetchOnWindowFocus: false,
+      staleTime: Infinity,
       enabled: isLoggedIn,
     },
   });
@@ -555,7 +557,7 @@ export default function ChatPage() {
       } catch { /* ignore */ }
     };
     fetchVisuals();
-    const id = setInterval(fetchVisuals, 6000);
+    const id = setInterval(fetchVisuals, 60_000);
     return () => clearInterval(id);
   }, []);
 

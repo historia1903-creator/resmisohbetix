@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { db, usersTable, loginEventsTable, bansTable } from "@workspace/db";
-import { isNull, isNotNull, desc, eq, like } from "drizzle-orm";
+import { isNull, isNotNull, desc, eq, like, min, max, and, sql } from "drizzle-orm";
 import { randomBytes } from "crypto";
 import { broadcastUsersWithRoles } from "./users";
 
@@ -47,53 +47,47 @@ router.get("/admin/users", async (req: Request, res: Response) => {
 
   const q = String(req.query["q"] ?? "");
 
-  const conditions = [isNull(usersTable.deletedAt), isNotNull(usersTable.googleId)];
-  if (q.trim()) conditions.push(like(usersTable.username, `%${q.trim()}%`));
+  const baseWhere = q.trim()
+    ? and(isNull(usersTable.deletedAt), isNotNull(usersTable.googleId), like(usersTable.username, `%${q.trim()}%`))
+    : and(isNull(usersTable.deletedAt), isNotNull(usersTable.googleId));
 
-  const users = await db.select().from(usersTable)
-    .where(conditions.length === 1 ? conditions[0] : conditions.reduce((a, b) => a && b as unknown as typeof a))
-    .orderBy(desc(usersTable.createdAt));
+  // Fetch users + aggregate first/last login per user in two efficient queries
+  const [users, loginAgg] = await Promise.all([
+    db.select().from(usersTable).where(baseWhere).orderBy(desc(usersTable.createdAt)),
+    db.select({
+      userId: loginEventsTable.userId,
+      firstAt: min(loginEventsTable.createdAt).as("first_at"),
+      lastAt: max(loginEventsTable.createdAt).as("last_at"),
+      // IP of first and last login via subquery approach
+      firstIp: sql<string | null>`(select ip from login_events le2 where le2.user_id = ${loginEventsTable.userId} and le2.event = 'login' order by le2.created_at asc limit 1)`.as("first_ip"),
+      lastIp: sql<string | null>`(select ip from login_events le3 where le3.user_id = ${loginEventsTable.userId} and le3.event = 'login' order by le3.created_at desc limit 1)`.as("last_ip"),
+    })
+    .from(loginEventsTable)
+    .where(eq(loginEventsTable.event, "login"))
+    .groupBy(loginEventsTable.userId),
+  ]);
 
-  // Get last login event for each user
-  const loginRows = await db.select({
-    userId: loginEventsTable.userId,
-    createdAt: loginEventsTable.createdAt,
-    ip: loginEventsTable.ip,
-  }).from(loginEventsTable).where(eq(loginEventsTable.event, "login")).orderBy(desc(loginEventsTable.createdAt));
-
-  const lastLoginMap = new Map<number, { createdAt: Date; ip: string | null }>();
-  for (const l of loginRows) {
-    if (!lastLoginMap.has(l.userId)) lastLoginMap.set(l.userId, { createdAt: l.createdAt, ip: l.ip });
-  }
-
-  // Also get registration IP (first login event)
-  const firstLoginRows = await db.select({
-    userId: loginEventsTable.userId,
-    createdAt: loginEventsTable.createdAt,
-    ip: loginEventsTable.ip,
-  }).from(loginEventsTable).where(eq(loginEventsTable.event, "login")).orderBy(loginEventsTable.createdAt);
-
-  const firstLoginMap = new Map<number, { createdAt: Date; ip: string | null }>();
-  for (const l of firstLoginRows) {
-    if (!firstLoginMap.has(l.userId)) firstLoginMap.set(l.userId, { createdAt: l.createdAt, ip: l.ip });
-  }
+  const loginMap = new Map(loginAgg.map((r) => [r.userId, r]));
 
   res.json({
     total: users.length,
-    users: users.map((u) => ({
-      id: u.id,
-      username: u.username,
-      email: u.email,
-      googleId: u.googleId,
-      googleDisplayName: u.googleDisplayName,
-      role: u.role ?? "user",
-      isVip: u.isVip === 1,
-      photoUrl: u.photoUrl,
-      createdAt: u.createdAt.toISOString(),
-      registrationIp: firstLoginMap.get(u.id)?.ip ?? null,
-      lastLogin: lastLoginMap.get(u.id)?.createdAt.toISOString() ?? null,
-      lastLoginIp: lastLoginMap.get(u.id)?.ip ?? null,
-    })),
+    users: users.map((u) => {
+      const agg = loginMap.get(u.id);
+      return {
+        id: u.id,
+        username: u.username,
+        email: u.email,
+        googleId: u.googleId,
+        googleDisplayName: u.googleDisplayName,
+        role: u.role ?? "user",
+        isVip: u.isVip === 1,
+        photoUrl: u.photoUrl,
+        createdAt: u.createdAt.toISOString(),
+        registrationIp: agg?.firstIp ?? null,
+        lastLogin: agg?.lastAt ? agg.lastAt.toISOString() : null,
+        lastLoginIp: agg?.lastIp ?? null,
+      };
+    }),
   });
 });
 
