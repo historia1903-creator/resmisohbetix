@@ -300,7 +300,7 @@ export default function ChatPage() {
     const r = await fetch("/api/moderation/kick", {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUsername }),
+      body: JSON.stringify({ targetUsername, sessionId }),
     });
     if (!r.ok) {
       const d = await r.json() as { error?: string };
@@ -312,7 +312,7 @@ export default function ChatPage() {
     const r = await fetch("/api/moderation/ban", {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUsername: banTarget, duration: banDuration, reason: banReason }),
+      body: JSON.stringify({ targetUsername: banTarget, duration: banDuration, reason: banReason, sessionId }),
     });
     setShowBanModal(false);
     setBanReason("");
@@ -471,7 +471,7 @@ export default function ChatPage() {
     }
   }, []);
 
-  // Leave on unload — covers browser close and tab close (NOT tab switch — users can be AFK)
+  // Leave on unload — ONLY on genuine tab/browser close (NOT pagehide — that fires on refresh/back too)
   useEffect(() => {
     const sendLeave = () => {
       if (sessionId) {
@@ -480,12 +480,22 @@ export default function ChatPage() {
       }
     };
     window.addEventListener("beforeunload", sendLeave);
-    window.addEventListener("pagehide", sendLeave);
     return () => {
       window.removeEventListener("beforeunload", sendLeave);
-      window.removeEventListener("pagehide", sendLeave);
     };
   }, [sessionId]);
+
+  // Re-join immediately on mount if we have a stored session (covers refresh / back-button re-entry)
+  useEffect(() => {
+    const { sessionId: sid, username: uname } = getStoredSession();
+    if (!sid || !uname) return;
+    fetch("/api/users/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: uname, sessionId: sid }),
+    }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Heartbeat — keep session alive while user is on the page
   useEffect(() => {
@@ -1497,7 +1507,8 @@ export default function ChatPage() {
             )}
             {/* Ban / Kov — visible to mods & admins, NOT against admins */}
             {(() => {
-              const myRole = (onlineUsers as unknown as User[]).find(u => u.username === username)?.role ?? "user";
+              const myRole = (onlineUsers as unknown as User[]).find(u => u.username === username)?.role
+                ?? profileVisuals[username]?.role ?? "user";
               const canMod = myRole === "moderator" || myRole === "administrator";
               const targetRole = (onlineUsers as unknown as User[]).find(u => u.username === targetMenu.uname)?.role
                 ?? profileVisuals[targetMenu.uname]?.role ?? "user";

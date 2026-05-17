@@ -72,8 +72,23 @@ function getSessionUser(req: Request): SessionUser | null {
 }
 
 router.get("/users/online", async (_req, res) => {
-  const users = await db.select().from(onlineUsersTable);
-  res.json(users.map((u) => ({ id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString() })));
+  const rows = await db
+    .select({
+      id: onlineUsersTable.id,
+      username: onlineUsersTable.username,
+      joinedAt: onlineUsersTable.joinedAt,
+      status: onlineUsersTable.status,
+      role: usersTable.role,
+    })
+    .from(onlineUsersTable)
+    .leftJoin(usersTable, eq(onlineUsersTable.username, usersTable.username));
+  res.json(rows.map((u) => ({
+    id: u.id,
+    username: u.username,
+    joinedAt: u.joinedAt.toISOString(),
+    status: u.status ?? "online",
+    role: u.role ?? "user",
+  })));
 });
 
 router.post("/users/join", async (req, res) => {

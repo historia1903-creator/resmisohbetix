@@ -42,19 +42,36 @@ async function requireMod(
   req: Request,
   res: Response,
 ): Promise<{ id: number; username: string; role: string } | null> {
+  // Path 1: Google OAuth passport session
   const sessionUser = getSessionUser(req);
-  if (!sessionUser) {
-    res.status(401).json({ error: "Giriş gerekli" });
-    return null;
+  if (sessionUser) {
+    const user = await db.query.usersTable.findFirst({
+      where: eq(usersTable.id, sessionUser.dbUserId),
+    });
+    if (user && ["moderator", "administrator"].includes(user.role ?? "user")) {
+      return { id: user.id, username: user.username, role: user.role ?? "user" };
+    }
   }
-  const user = await db.query.usersTable.findFirst({
-    where: eq(usersTable.id, sessionUser.dbUserId),
-  });
-  if (!user || !["moderator", "administrator"].includes(user.role ?? "user")) {
-    res.status(403).json({ error: "Yetkiniz yok" });
-    return null;
+
+  // Path 2: Chat sessionId (stored in online_users while user is connected)
+  const body = req.body as Record<string, unknown>;
+  const chatSessionId = String(body["sessionId"] ?? "");
+  if (chatSessionId) {
+    const online = await db.query.onlineUsersTable.findFirst({
+      where: eq(onlineUsersTable.id, chatSessionId),
+    });
+    if (online) {
+      const user = await db.query.usersTable.findFirst({
+        where: eq(usersTable.username, online.username),
+      });
+      if (user && ["moderator", "administrator"].includes(user.role ?? "user")) {
+        return { id: user.id, username: user.username, role: user.role ?? "user" };
+      }
+    }
   }
-  return { id: user.id, username: user.username, role: user.role ?? "user" };
+
+  res.status(403).json({ error: "Yetkiniz yok" });
+  return null;
 }
 
 // ── POST /api/moderation/kick ─────────────────────────────────────
