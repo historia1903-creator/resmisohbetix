@@ -10,6 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import { MembersModal } from "@/components/MembersModal";
+import AdminModal from "@/components/AdminModal";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
 import EmojiPanel from "@/components/EmojiPanel";
@@ -49,6 +50,7 @@ interface User {
   username: string;
   joinedAt: string;
   status?: UserStatus;
+  role?: string;
 }
 
 // Status helpers
@@ -206,7 +208,8 @@ export default function ChatPage() {
   const [privateTabs, setPrivateTabs] = useState<Array<{ room: string; otherUser: string }>>([]);
   const [dmUnread, setDmUnread] = useState<Record<string, number>>({});
   const [dmNotice, setDmNotice] = useState<{ room: string; otherUser: string; count: number } | null>(null);
-  const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null }>>({});
+  const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null; role?: string }>>({});
+  const [showAdmin, setShowAdmin] = useState(false);
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
@@ -226,6 +229,24 @@ export default function ChatPage() {
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
+
+  // F5 fix — restore active modal from sessionStorage after page reload
+  const MODAL_KEY = "sohbet_modal";
+  useEffect(() => {
+    const m = sessionStorage.getItem(MODAL_KEY);
+    if (m === "gold") setShowGold(true);
+    else if (m === "account") setShowAccount(true);
+    else if (m === "vip") setShowVIP(true);
+    else if (m === "admin") setShowAdmin(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (showGold) sessionStorage.setItem(MODAL_KEY, "gold");
+    else if (showAccount) sessionStorage.setItem(MODAL_KEY, "account");
+    else if (showVIP) sessionStorage.setItem(MODAL_KEY, "vip");
+    else if (showAdmin) sessionStorage.setItem(MODAL_KEY, "admin");
+    else sessionStorage.removeItem(MODAL_KEY);
+  }, [showGold, showAccount, showVIP, showAdmin]);
 
   // Keep refs in sync so WS closure can read latest values without re-creating the effect
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
@@ -878,6 +899,8 @@ export default function ChatPage() {
                           >
                             {msg.username}
                             {profileVisuals[msg.username]?.isVip && <span style={{ marginLeft: "4px", background: "#f0a500", color: "white", fontSize: "9px", fontWeight: 700, padding: "1px 3px", borderRadius: "2px", verticalAlign: "middle" }}>VIP</span>}
+                            {profileVisuals[msg.username]?.role === "moderator" && <span style={{ marginLeft: "3px", fontSize: "12px", verticalAlign: "middle" }}>👤</span>}
+                            {profileVisuals[msg.username]?.role === "administrator" && <span style={{ marginLeft: "3px", fontSize: "12px", verticalAlign: "middle" }}>👑</span>}
                           </span>
                           <span style={{ fontSize: "11px", color: "#aaa" }}>
                             {formatTime(msg.createdAt)}
@@ -1174,6 +1197,8 @@ export default function ChatPage() {
                           lineHeight: 1.3,
                         }}>
                           {user.username}
+                          {((user as User).role === "moderator" || profileVisuals[user.username]?.role === "moderator") && <span style={{ marginLeft: "3px", fontSize: "11px" }}>👤</span>}
+                          {((user as User).role === "administrator" || profileVisuals[user.username]?.role === "administrator") && <span style={{ marginLeft: "3px", fontSize: "11px" }}>👑</span>}
                         </span>
                       </div>
                     );
@@ -1272,8 +1297,12 @@ export default function ChatPage() {
         <AccountModal
           onClose={() => setShowAccount(false)}
           userEmail={googleUser?.email}
+          onOpenAdmin={() => setShowAdmin(true)}
         />
       )}
+
+      {/* Admin panel modal */}
+      {showAdmin && <AdminModal onClose={() => setShowAdmin(false)} />}
 
       {/* User / Message popup — unified for all users */}
       {targetMenu && (

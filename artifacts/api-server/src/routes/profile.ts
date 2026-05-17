@@ -92,7 +92,7 @@ router.get("/profile/me", requireAuth, async (req: Request, res: Response) => {
 // ── GET /api/profile/visuals — nick colors for all active users ──
 router.get("/profile/visuals", async (_req: Request, res: Response) => {
   const users = await db.query.usersTable.findMany({ where: isNull(usersTable.deletedAt) });
-  const map: Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null }> = {};
+  const map: Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null; role?: string }> = {};
   for (const u of users) {
     map[u.username] = {
       nickColor: u.nickColor ?? "333333",
@@ -101,6 +101,7 @@ router.get("/profile/visuals", async (_req: Request, res: Response) => {
       boldText: u.boldText === 1 && u.isVip === 1,
       isVip: u.isVip === 1,
       photoUrl: u.photoUrl,
+      role: u.role ?? "user",
     };
   }
   res.json(map);

@@ -10,6 +10,7 @@ import profileRouter from "./profile";
 import chatProfilesRouter from "./chatProfiles";
 import blocksRouter from "./blocks";
 import membersRouter from "./members";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use(profileRouter);
 router.use(chatProfilesRouter);
 router.use(blocksRouter);
 router.use(membersRouter);
+router.use(adminRouter);
 
 export default router;

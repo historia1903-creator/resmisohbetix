@@ -1,6 +1,5 @@
 import { Router, type Request } from "express";
-import { db, usersTable, chatProfilesTable } from "@workspace/db";
-import { onlineUsersTable } from "@workspace/db";
+import { db, usersTable, chatProfilesTable, onlineUsersTable } from "@workspace/db";
 import { JoinChatBody, LeaveChatBody } from "@workspace/api-zod";
 import { broadcastMessage } from "../lib/websocket";
 import { v4 as uuidv4 } from "uuid";
@@ -11,8 +10,29 @@ const router = Router();
 // In-memory heartbeat tracker: sessionId → last ping timestamp
 const lastSeen = new Map<string, number>();
 
-function mapUser(u: typeof onlineUsersTable.$inferSelect) {
-  return { id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString(), status: u.status ?? "online" };
+// Broadcast online users with their role (joins usersTable for role)
+export async function broadcastUsersWithRoles() {
+  const rows = await db
+    .select({
+      id: onlineUsersTable.id,
+      username: onlineUsersTable.username,
+      joinedAt: onlineUsersTable.joinedAt,
+      status: onlineUsersTable.status,
+      role: usersTable.role,
+    })
+    .from(onlineUsersTable)
+    .leftJoin(usersTable, eq(onlineUsersTable.username, usersTable.username));
+
+  broadcastMessage({
+    type: "users",
+    data: rows.map((r) => ({
+      id: r.id,
+      username: r.username,
+      joinedAt: r.joinedAt.toISOString(),
+      status: r.status ?? "online",
+      role: r.role ?? "user",
+    })),
+  });
 }
 
 // Cleanup stale sessions every 15s (removes sessions not seen in 25s)
@@ -27,8 +47,7 @@ setInterval(async () => {
     await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, id));
     lastSeen.delete(id);
   }
-  const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({ type: "users", data: users.map(mapUser) });
+  await broadcastUsersWithRoles();
 }, 15_000);
 
 type SessionUser = { dbUserId: number; accountId: string };
@@ -44,25 +63,15 @@ function getSessionUser(req: Request): SessionUser | null {
 
 router.get("/users/online", async (_req, res) => {
   const users = await db.select().from(onlineUsersTable);
-  res.json(
-    users.map((u) => ({
-      id: u.id,
-      username: u.username,
-      joinedAt: u.joinedAt.toISOString(),
-    }))
-  );
+  res.json(users.map((u) => ({ id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString() })));
 });
 
 router.post("/users/join", async (req, res) => {
   const parsed = JoinChatBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid input" });
-    return;
-  }
+  if (!parsed.success) { res.status(400).json({ error: "Invalid input" }); return; }
 
   const sessionId = parsed.data.sessionId || uuidv4();
   const username = parsed.data.username;
-
   const sessionUser = getSessionUser(req);
 
   // Check if username is reserved by a deleted account
@@ -85,22 +94,13 @@ router.post("/users/join", async (req, res) => {
 
   // If joining with an owned chat_profile, update users.username so visuals stay in sync
   if (reservedProfile && sessionUser && reservedProfile.accountId === sessionUser.accountId) {
-    await db
-      .update(usersTable)
-      .set({ username })
-      .where(eq(usersTable.accountId, sessionUser.accountId));
+    await db.update(usersTable).set({ username }).where(eq(usersTable.accountId, sessionUser.accountId));
   }
 
-  await db
-    .insert(onlineUsersTable)
-    .values({ id: sessionId, username })
-    .onConflictDoNothing();
-
-  // Track heartbeat
+  await db.insert(onlineUsersTable).values({ id: sessionId, username }).onConflictDoNothing();
   lastSeen.set(sessionId, Date.now());
 
-  const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({ type: "users", data: users.map(mapUser) });
+  await broadcastUsersWithRoles();
   res.json({ sessionId, username });
 });
 
@@ -110,8 +110,7 @@ router.post("/users/status", async (req, res) => {
   const status = String(body["status"] ?? "online");
   if (!sessionId || !["online", "away", "busy"].includes(status)) { res.json({ ok: false }); return; }
   await db.update(onlineUsersTable).set({ status }).where(eq(onlineUsersTable.id, sessionId));
-  const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({ type: "users", data: users.map(mapUser) });
+  await broadcastUsersWithRoles();
   res.json({ ok: true });
 });
 
@@ -120,32 +119,23 @@ router.post("/users/heartbeat", async (req, res) => {
   const sessionId = String(body["sessionId"] ?? "");
   if (!sessionId) { res.json({ ok: false }); return; }
 
-  // Always refresh — if session is in DB (valid), mark it alive in memory too
-  const existing = await db.query.onlineUsersTable.findFirst({
-    where: (t, { eq }) => eq(t.id, sessionId),
-  });
+  const existing = await db.query.onlineUsersTable.findFirst({ where: (t, { eq }) => eq(t.id, sessionId) });
   if (existing) {
     lastSeen.set(sessionId, Date.now());
     res.json({ ok: true });
   } else {
-    // Session no longer exists (was cleaned), tell client to re-join
     res.json({ ok: false, rejoin: true });
   }
 });
 
 router.post("/users/leave", async (req, res) => {
   const parsed = LeaveChatBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid input" });
-    return;
-  }
+  if (!parsed.success) { res.status(400).json({ error: "Invalid input" }); return; }
 
   const { sessionId } = parsed.data;
   lastSeen.delete(sessionId);
   await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, sessionId));
-
-  const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({ type: "users", data: users.map(mapUser) });
+  await broadcastUsersWithRoles();
   res.json({ success: true });
 });
 

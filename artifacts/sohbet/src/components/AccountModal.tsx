@@ -5,6 +5,7 @@ import TermsModal from "./TermsModal";
 interface AccountModalProps {
   onClose: () => void;
   userEmail?: string;
+  onOpenAdmin?: () => void;
 }
 
 type Lang = "tr" | "en" | "ru";
@@ -104,7 +105,7 @@ function formatDateTime(iso: string): string {
   return `${d.getDate()} ${months[monthKey]!["tr"]} ${d.getFullYear()}\n${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}:${String(d.getSeconds()).padStart(2,"0")}`;
 }
 
-export default function AccountModal({ onClose, userEmail }: AccountModalProps) {
+export default function AccountModal({ onClose, userEmail, onOpenAdmin }: AccountModalProps) {
   const storedLang = (localStorage.getItem(LANG_KEY) as Lang) || "tr";
   const [lang, setLang] = useState<Lang>(storedLang);
   const [pendingLang, setPendingLang] = useState<Lang>(storedLang);
@@ -377,6 +378,14 @@ export default function AccountModal({ onClose, userEmail }: AccountModalProps) 
         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
           <button onClick={handleSave} style={{ background: blue, color: "white", border: "none", borderRadius: "6px", padding: "10px 24px", fontSize: "15px", fontWeight: 600, cursor: "pointer" }}>{t.save}</button>
           <button style={{ background: "white", color: "#333", border: "1.5px solid #ccc", borderRadius: "6px", padding: "10px 20px", fontSize: "15px", cursor: "pointer" }}>{t.editWarning}</button>
+          {onOpenAdmin && (
+            <button
+              onClick={() => { onClose(); onOpenAdmin(); }}
+              style={{ background: "#c0392b", color: "white", border: "none", borderRadius: "6px", padding: "10px 20px", fontSize: "15px", fontWeight: 700, cursor: "pointer" }}
+            >
+              🔐 Admin Paneli
+            </button>
+          )}
           {saveMsg && <span style={{ color: "#34a853", fontWeight: 600, fontSize: "14px" }}>{saveMsg}</span>}
         </div>
 

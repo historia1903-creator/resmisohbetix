@@ -39,6 +39,7 @@ export const usersTable = pgTable("users", {
   boldNick: integer("bold_nick").notNull().default(0),
   boldText: integer("bold_text").notNull().default(0),
   isVip: integer("is_vip").notNull().default(0),
+  role: text("role").notNull().default("user"),
   photoUrl: text("photo_url"),
   lastUsernameChange: timestamp("last_username_change"),
   // account lifecycle
