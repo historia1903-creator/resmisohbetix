@@ -167,6 +167,17 @@ function WelcomeInline() {
   );
 }
 
+function MsgTick({ seen }: { seen: boolean }) {
+  return (
+    <span
+      title={seen ? "Görüldü" : "Gönderildi"}
+      style={{ display: "inline", marginLeft: "3px", fontSize: "11px", fontWeight: 700, letterSpacing: "-1.5px", color: seen ? "#25D366" : "#bbb" }}
+    >
+      {seen ? "✓✓" : "✓"}
+    </span>
+  );
+}
+
 interface GoogleUser {
   displayName: string;
   email: string;
@@ -221,6 +232,9 @@ export default function ChatPage() {
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [mentionNotice, setMentionNotice] = useState<string | null>(null);
   const [isGoogleUser, setIsGoogleUser] = useState(false);
+  const [readReceipts, setReadReceipts] = useState<Record<string, Record<string, number>>>({});
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const [musicError, setMusicError] = useState(false);
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
   const [showBlockList, setShowBlockList] = useState(false);
@@ -237,6 +251,8 @@ export default function ChatPage() {
   const privateTabsRef = useRef<Array<{ room: string; otherUser: string }>>([]);
   const usernameRef = useRef<string>("");
   const onlineUsersRef = useRef<User[]>([]);
+  const musicRef = useRef<HTMLAudioElement | null>(null);
+  const lastMarkedRef = useRef<Record<string, number>>({});
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
@@ -484,6 +500,15 @@ export default function ChatPage() {
               .then((r) => (r.ok ? r.json() : null))
               .then((data) => { if (data) setProfileVisuals(data as Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null; role?: string }>); })
               .catch(() => {});
+          } else if (payload.type === "read_receipt") {
+            const r = payload.data as { username: string; room: string; messageId: number };
+            setReadReceipts((prev) => ({
+              ...prev,
+              [r.room]: {
+                ...(prev[r.room] ?? {}),
+                [r.username]: Math.max((prev[r.room]?.[r.username] ?? 0), r.messageId),
+              },
+            }));
           }
         } catch {}
       };
@@ -559,6 +584,53 @@ export default function ChatPage() {
     fetchVisuals();
     const id = setInterval(fetchVisuals, 60_000);
     return () => clearInterval(id);
+  }, []);
+
+  // Load read receipts when room changes
+  useEffect(() => {
+    if (!isLoggedIn || !activeRoom) return;
+    fetch(`/api/messages/reads?room=${encodeURIComponent(activeRoom)}`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data: { reads: Record<string, number> } | null) => {
+        if (data?.reads) setReadReceipts((prev) => ({ ...prev, [activeRoom]: data.reads }));
+      })
+      .catch(() => {});
+  }, [activeRoom, isLoggedIn]);
+
+  // Auto-mark messages as read when viewing
+  useEffect(() => {
+    const msgList = messages as Msg[];
+    if (!isLoggedIn || !username || !sessionId || !msgList.length) return;
+    const lastMsg = msgList[msgList.length - 1];
+    if (!lastMsg || (lastMarkedRef.current[activeRoom] ?? 0) >= lastMsg.id) return;
+    if (document.visibilityState !== "visible") return;
+    lastMarkedRef.current[activeRoom] = lastMsg.id;
+    fetch("/api/messages/read", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, room: activeRoom, messageId: lastMsg.id }),
+    }).catch(() => {});
+  }, [messages, activeRoom, isLoggedIn, username, sessionId]);
+
+  // Music player control — Kral FM Turkish pop radio
+  useEffect(() => {
+    const STREAM = "https://playerservices.streamtheworld.com/api/livestream-redirect/KRALFM_SC";
+    if (!musicRef.current) {
+      musicRef.current = new Audio(STREAM);
+      musicRef.current.volume = 0.7;
+    }
+    if (musicPlaying) {
+      setMusicError(false);
+      musicRef.current.play().catch(() => { setMusicError(true); setMusicPlaying(false); });
+    } else {
+      musicRef.current.pause();
+    }
+  }, [musicPlaying]);
+
+  // Cleanup audio on unmount
+  useEffect(() => {
+    return () => {
+      if (musicRef.current) { musicRef.current.pause(); musicRef.current = null; }
+    };
   }, []);
 
   // Check URL for ?recovered=1
@@ -1129,6 +1201,13 @@ export default function ChatPage() {
                           <span style={{ fontSize: "11px", color: "#aaa" }}>
                             {formatTime(msg.createdAt)}
                           </span>
+                          {msg.username === username && (
+                            <MsgTick
+                              seen={Object.entries(readReceipts[activeRoom] ?? {}).some(
+                                ([u, id]) => u !== username && id >= msg.id
+                              )}
+                            />
+                          )}
                         </div>
                         {imgUrl ? (
                           <img
@@ -1410,6 +1489,50 @@ export default function ChatPage() {
             )}
 
             <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px 2px" }}>
+              {/* ── Sohbetix Müzik bot — fixed, only in main room ── */}
+              {isLoggedInView && !activeDmTab && activeRoom === "sohbet" && (
+                <div
+                  style={{
+                    padding: "5px 4px 4px",
+                    borderBottom: "1px solid rgba(0,0,0,0.1)",
+                    marginBottom: "3px",
+                    background: musicPlaying ? "rgba(255,200,50,0.18)" : "rgba(255,255,255,0.06)",
+                    borderRadius: "4px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "3px", marginBottom: "4px" }}>
+                    <span style={{ fontSize: "14px", flexShrink: 0 }}>{musicPlaying ? "🎵" : "🎵"}</span>
+                    <span style={{ flex: 1, fontSize: "10px", fontWeight: 700, color: musicPlaying ? "#e67e00" : "#888", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      Sohbetix Müzik
+                    </span>
+                    {musicError && <span style={{ fontSize: "9px", color: "#e53935" }} title="Bağlantı hatası">⚠</span>}
+                  </div>
+                  <div style={{ display: "flex", gap: "3px" }}>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setMusicPlaying(true); }}
+                      disabled={musicPlaying}
+                      style={{
+                        flex: 1, border: "none", borderRadius: "3px", padding: "3px 0",
+                        fontSize: "9px", fontWeight: 700, cursor: musicPlaying ? "default" : "pointer",
+                        background: musicPlaying ? "#ccc" : "#43a047", color: "white",
+                      }}
+                    >
+                      Başlat
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setMusicPlaying(false); }}
+                      disabled={!musicPlaying}
+                      style={{
+                        flex: 1, border: "none", borderRadius: "3px", padding: "3px 0",
+                        fontSize: "9px", fontWeight: 700, cursor: !musicPlaying ? "default" : "pointer",
+                        background: !musicPlaying ? "#ccc" : "#e53935", color: "white",
+                      }}
+                    >
+                      Durdur
+                    </button>
+                  </div>
+                </div>
+              )}
               {isLoggedInView
                 ? sortedUsers.map((user) => {
                     const isOwn = user.username === username;

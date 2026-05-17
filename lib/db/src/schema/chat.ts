@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -96,6 +96,16 @@ export const chatProfilesTable = pgTable("chat_profiles", {
   nickname: text("nickname").notNull().unique(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+export const messageReadsTable = pgTable("message_reads", {
+  id: serial("id").primaryKey(),
+  username: text("username").notNull(),
+  room: text("room").notNull(),
+  lastMessageId: integer("last_message_id").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  unique("message_reads_user_room").on(t.username, t.room),
+]);
 
 export const insertMessageSchema = createInsertSchema(messagesTable).omit({ id: true, createdAt: true });
 export type InsertMessage = z.infer<typeof insertMessageSchema>;

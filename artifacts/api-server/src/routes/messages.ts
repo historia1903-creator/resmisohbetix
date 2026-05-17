@@ -1,6 +1,6 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
-import { messagesTable } from "@workspace/db";
+import { messagesTable, messageReadsTable, onlineUsersTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { SendMessageBody, GetMessagesQueryParams } from "@workspace/api-zod";
 import { broadcastMessage } from "../lib/websocket";
@@ -86,6 +86,43 @@ router.delete("/messages/:id", async (req, res) => {
 
   broadcastMessage({ type: "delete", data: { id } });
 
+  res.json({ ok: true });
+});
+
+// ── GET /api/messages/reads ── return per-user last read IDs for a room ──
+router.get("/messages/reads", async (req: Request, res: Response) => {
+  const room = String(req.query["room"] ?? "sohbet");
+  const rows = await db
+    .select({ username: messageReadsTable.username, lastMessageId: messageReadsTable.lastMessageId })
+    .from(messageReadsTable)
+    .where(eq(messageReadsTable.room, room));
+  const reads: Record<string, number> = {};
+  for (const r of rows) reads[r.username] = r.lastMessageId;
+  res.json({ reads });
+});
+
+// ── POST /api/messages/read ── upsert read position for a user ────────────
+router.post("/messages/read", async (req: Request, res: Response) => {
+  const { sessionId, room, messageId } = req.body as { sessionId?: string; room?: string; messageId?: number };
+  if (!sessionId || !room || !messageId) { res.status(400).json({ error: "Invalid input" }); return; }
+
+  const [session] = await db
+    .select({ username: onlineUsersTable.username })
+    .from(onlineUsersTable)
+    .where(eq(onlineUsersTable.id, sessionId));
+
+  if (!session) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const { username } = session;
+
+  await db.insert(messageReadsTable)
+    .values({ username, room, lastMessageId: messageId, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: [messageReadsTable.username, messageReadsTable.room],
+      set: { lastMessageId: messageId, updatedAt: new Date() },
+    });
+
+  broadcastMessage({ type: "read_receipt", data: { username, room, messageId } });
   res.json({ ok: true });
 });
 
