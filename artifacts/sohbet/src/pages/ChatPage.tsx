@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
+import { MembersModal } from "@/components/MembersModal";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
 import EmojiPanel from "@/components/EmojiPanel";
@@ -210,6 +211,7 @@ export default function ChatPage() {
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
   const [showBlockList, setShowBlockList] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
@@ -569,7 +571,7 @@ export default function ChatPage() {
             style={{
               display: "flex",
               alignItems: "center",
-              justifyContent: "flex-end",
+              justifyContent: "space-between",
               height: "32px",
               flexShrink: 0,
               paddingRight: "8px",
@@ -578,6 +580,19 @@ export default function ChatPage() {
               borderBottom: "1px solid #ccc8e0",
             }}
           >
+            {/* Üyeler button — left side of profile bar */}
+            <button
+              onClick={() => setShowMembers(true)}
+              style={{
+                background: "#5bc0de", color: "white", border: "none",
+                borderRadius: "4px", padding: "3px 10px",
+                fontSize: "12px", fontWeight: 600, cursor: "pointer",
+                height: "22px", lineHeight: "16px",
+              }}
+            >
+              Üyeler
+            </button>
+
             <div
               onClick={() => setShowProfileMenu((v) => !v)}
               style={{
@@ -1351,6 +1366,9 @@ export default function ChatPage() {
       )}
 
       {/* ── Engellenenler listesi modal ── */}
+      {/* ── Üyeler / Members modal ── */}
+      {showMembers && <MembersModal onClose={() => setShowMembers(false)} />}
+
       {showBlockList && (
         <>
           <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.35)" }} onClick={() => setShowBlockList(false)} />
