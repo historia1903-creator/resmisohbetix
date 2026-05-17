@@ -341,18 +341,31 @@ export default function ChatPage() {
 
   // Heartbeat — keep session alive while user is on the page
   useEffect(() => {
-    if (!sessionId) return;
-    const beat = () => {
-      void fetch("/api/users/heartbeat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId }),
-      }).catch(() => {});
+    if (!sessionId || !username) return;
+    const beat = async () => {
+      try {
+        const r = await fetch("/api/users/heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId }),
+        });
+        if (r.ok) {
+          const json = await r.json() as { ok: boolean; rejoin?: boolean };
+          if (json.rejoin) {
+            // Server lost our session (restart) — re-join automatically
+            void fetch("/api/users/join", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ username, sessionId }),
+            }).catch(() => {});
+          }
+        }
+      } catch { /* ignore */ }
     };
     beat();
     const id = setInterval(beat, 10_000);
     return () => clearInterval(id);
-  }, [sessionId]);
+  }, [sessionId, username]);
 
   // Google OAuth callback detection
   useEffect(() => {
@@ -679,16 +692,6 @@ export default function ChatPage() {
           >›</button>
         )}
 
-        {/* Right side: "X Online" */}
-        <div style={{ width: `${PANEL_W}px`, paddingLeft: "4px", paddingRight: "4px", textAlign: "center", flexShrink: 0 }}>
-          {isLoggedInView ? (
-            <span style={{ fontSize: "13px", color: "#444", fontWeight: 500 }}>
-              {activeDmTab ? baseUsers.length : (onlineUsers as User[]).length} Online
-            </span>
-          ) : (
-            <span style={{ fontSize: "13px", color: "#999" }}>Nik arama</span>
-          )}
-        </div>
       </div>
 
       {/* ── Main body ── */}

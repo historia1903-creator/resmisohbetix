@@ -114,10 +114,19 @@ router.post("/users/join", async (req, res) => {
 router.post("/users/heartbeat", async (req, res) => {
   const body = req.body as Record<string, unknown>;
   const sessionId = String(body["sessionId"] ?? "");
-  if (sessionId && lastSeen.has(sessionId)) {
+  if (!sessionId) { res.json({ ok: false }); return; }
+
+  // Always refresh — if session is in DB (valid), mark it alive in memory too
+  const existing = await db.query.onlineUsersTable.findFirst({
+    where: (t, { eq }) => eq(t.id, sessionId),
+  });
+  if (existing) {
     lastSeen.set(sessionId, Date.now());
+    res.json({ ok: true });
+  } else {
+    // Session no longer exists (was cleaned), tell client to re-join
+    res.json({ ok: false, rejoin: true });
   }
-  res.json({ ok: true });
 });
 
 router.post("/users/leave", async (req, res) => {

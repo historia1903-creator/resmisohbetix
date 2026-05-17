@@ -2,6 +2,8 @@ import http from "http";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { initWebSocket } from "./lib/websocket";
+import { db } from "@workspace/db";
+import { onlineUsersTable } from "@workspace/db";
 
 const rawPort = process.env["PORT"];
 
@@ -16,6 +18,11 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
+
+// On startup, purge stale online sessions left over from a previous run
+// (in-memory heartbeat map is reset on each restart so all old sessions are invalid)
+await db.delete(onlineUsersTable).catch(() => {});
+logger.info("Cleared stale online_users on startup");
 
 const server = http.createServer(app);
 initWebSocket(server);
