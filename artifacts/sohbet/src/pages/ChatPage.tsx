@@ -41,10 +41,28 @@ interface Msg {
   createdAt: string;
 }
 
+type UserStatus = "online" | "away" | "busy";
+
 interface User {
   id: string;
   username: string;
   joinedAt: string;
+  status?: UserStatus;
+}
+
+// Status helpers
+const STATUS_LABEL: Record<UserStatus, string> = { online: "Online", away: "Bir yana", busy: "Meşgul" };
+const STATUS_COLOR: Record<UserStatus, string> = { online: "#00b050", away: "#f5a623", busy: "#e53935" };
+
+function StatusIcon({ status, size = 14 }: { status?: UserStatus; size?: number }) {
+  const color = STATUS_COLOR[status ?? "online"];
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={color} style={{ flexShrink: 0 }}>
+      <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+      {status === "away" && <circle cx="19" cy="19" r="5" fill="#f5a623" stroke="white" strokeWidth="1.5"/>}
+      {status === "busy" && <circle cx="19" cy="19" r="5" fill="#e53935" stroke="white" strokeWidth="1.5"/>}
+    </svg>
+  );
 }
 
 // Default avatar initials
@@ -189,6 +207,9 @@ export default function ChatPage() {
   const [dmNotice, setDmNotice] = useState<{ room: string; otherUser: string; count: number } | null>(null);
   const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null }>>({});
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
+  const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
+  const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
+  const [showBlockList, setShowBlockList] = useState(false);
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
@@ -208,6 +229,46 @@ export default function ChatPage() {
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
   useEffect(() => { privateTabsRef.current = privateTabs; }, [privateTabs]);
   useEffect(() => { usernameRef.current = username; }, [username]);
+
+  // Load blocked users when session is set
+  useEffect(() => {
+    if (!sessionId) return;
+    fetch(`/api/blocks?sessionId=${sessionId}`)
+      .then((r) => r.ok ? r.json() : [])
+      .then((data: { username: string }[]) => setBlockedUsers(new Set(data.map((d) => d.username))))
+      .catch(() => {});
+  }, [sessionId]);
+
+  // Block / unblock handlers
+  const blockUser = async (target: string) => {
+    setTargetMenu(null);
+    await fetch("/api/blocks", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, target }),
+    }).catch(() => {});
+    setBlockedUsers((prev) => new Set([...prev, target]));
+  };
+  const unblockUser = async (target: string) => {
+    await fetch(`/api/blocks/${encodeURIComponent(target)}?sessionId=${sessionId}`, { method: "DELETE" }).catch(() => {});
+    setBlockedUsers((prev) => { const next = new Set(prev); next.delete(target); return next; });
+  };
+  const clearAllBlocks = async () => {
+    await fetch(`/api/blocks?sessionId=${sessionId}`, { method: "DELETE" }).catch(() => {});
+    setBlockedUsers(new Set());
+  };
+
+  // Status change handler
+  const handleStatusChange = async (status: UserStatus) => {
+    setMyStatus(status);
+    localStorage.setItem("sohbet_status", status);
+    if (sessionId) {
+      await fetch("/api/users/status", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, status }),
+      }).catch(() => {});
+    }
+    setShowProfileMenu(false);
+  };
 
   const { data: messages = [] } = useGetMessages(
     { room: activeRoom },
@@ -526,14 +587,24 @@ export default function ChatPage() {
                 userSelect: "none",
               }}
             >
-              <div style={{
-                width: "20px", height: "20px", borderRadius: "3px",
-                background: "#4a6cd4", display: "flex", alignItems: "center",
-                justifyContent: "center", flexShrink: 0,
-              }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="white">
-                  <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
-                </svg>
+              <div style={{ position: "relative", width: "20px", height: "20px", flexShrink: 0 }}>
+                <div style={{
+                  width: "20px", height: "20px", borderRadius: "3px",
+                  background: STATUS_COLOR[myStatus], display: "flex", alignItems: "center",
+                  justifyContent: "center",
+                }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="white">
+                    <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                  </svg>
+                </div>
+                {myStatus !== "online" && (
+                  <span style={{
+                    position: "absolute", bottom: "-2px", right: "-2px",
+                    width: "7px", height: "7px", borderRadius: "50%",
+                    background: myStatus === "away" ? "#f5a623" : "#e53935",
+                    border: "1px solid white",
+                  }} />
+                )}
               </div>
               <span style={{ fontSize: "13px", color: "#222", fontWeight: 500, maxWidth: "120px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {username}
@@ -568,8 +639,18 @@ export default function ChatPage() {
                   <span style={{ fontSize: "16px", lineHeight: 1 }}>🪄</span>
                   VIP
                 </button>
+                {/* ── Status seçici ── */}
+                <div style={{ padding: "6px 14px 4px", fontSize: "11px", color: "#888", fontWeight: 600, letterSpacing: "0.5px", borderBottom: "1px solid #f0f0f0" }}>DURUM</div>
+                {(["online", "away", "busy"] as UserStatus[]).map((s) => (
+                  <button key={s} onClick={() => handleStatusChange(s)} style={{ ...ddItemStyle, background: myStatus === s ? "#f0ecff" : "none", fontWeight: myStatus === s ? 700 : 400 }}>
+                    <StatusIcon status={s} size={18} />
+                    {STATUS_LABEL[s]}
+                    {myStatus === s && <span style={{ marginLeft: "auto", fontSize: "10px", color: "#7c4dff" }}>✔</span>}
+                  </button>
+                ))}
+                <div style={{ height: "1px", background: "#eee", margin: "2px 0" }} />
                 {/* Engellenenler listesi */}
-                <button onClick={() => setShowProfileMenu(false)} style={ddItemStyle}>
+                <button onClick={() => { setShowProfileMenu(false); setShowBlockList(true); }} style={ddItemStyle}>
                   <span style={{ ...ddIconStyle, background: "#fff", border: "1.5px solid #999" }}>
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="#777"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15H9V8h2v9zm4 0h-2V8h2v9z"/></svg>
                   </span>
@@ -711,6 +792,9 @@ export default function ChatPage() {
 
                 {/* Messages */}
                 {(messages as Msg[]).map((msg) => {
+                  // Hide blocked users' messages (except system)
+                  if (msg.username !== "system" && blockedUsers.has(msg.username)) return null;
+
                   const isSystem = msg.username === "system";
                   const isJoin = msg.text.startsWith("__join__");
                   const isLeave = msg.text.startsWith("__leave__");
@@ -1050,23 +1134,30 @@ export default function ChatPage() {
                         style={{
                           display: "flex",
                           alignItems: "center",
-                          gap: "5px",
-                          padding: "4px 4px",
+                          gap: "4px",
+                          padding: "5px 4px",
                           cursor: "pointer",
                           borderRadius: "4px",
                           fontSize: "12px",
                           transition: "background 0.15s",
+                          opacity: blockedUsers.has(user.username) ? 0.45 : 1,
                         }}
                         onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.4)")}
                         onMouseLeave={(e) => (e.currentTarget.style.background = "")}
                       >
-                        <UserAvatar
-                          name={user.username}
-                          photoUrl={profileVisuals[user.username]?.photoUrl}
-                          size={22}
-                          square={false}
-                        />
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: isOwn ? "#2e7d32" : "#111", fontWeight: isOwn ? 600 : 400 }}>
+                        <StatusIcon status={(user as User).status ?? "online"} size={16} />
+                        <span style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "normal",
+                          wordBreak: "break-word",
+                          color: isOwn ? "#2e7d32" : (profileVisuals[user.username]?.nickColor ? `#${profileVisuals[user.username].nickColor}` : "#111"),
+                          fontWeight: isOwn ? 700 : (profileVisuals[user.username]?.boldNick ? 700 : 400),
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: "11px",
+                          lineHeight: 1.3,
+                        }}>
                           {user.username}
                         </span>
                       </div>
@@ -1213,8 +1304,8 @@ export default function ChatPage() {
               <span style={{ fontSize: "15px", color: "#5533aa", fontWeight: 700, width: "18px", textAlign: "center" }}>@</span>
               Bahset
             </button>
-            {/* Gizli — only for other users */}
-            {!targetMenu.isOwn && (
+            {/* Gizli — only for other users, not if blocked */}
+            {!targetMenu.isOwn && !blockedUsers.has(targetMenu.uname) && (
               <button
                 onClick={() => openPrivateChat(targetMenu.uname)}
                 style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#222", textAlign: "left" }}
@@ -1223,6 +1314,20 @@ export default function ChatPage() {
               >
                 <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#e91e8c", display: "inline-block", flexShrink: 0 }} />
                 Gizli
+              </button>
+            )}
+            {/* Engelle / Engeli kaldır — only for other users */}
+            {!targetMenu.isOwn && (
+              <button
+                onClick={() => blockedUsers.has(targetMenu.uname) ? unblockUser(targetMenu.uname) : blockUser(targetMenu.uname)}
+                style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: blockedUsers.has(targetMenu.uname) ? "#e53935" : "#e53935", textAlign: "left" }}
+                onMouseEnter={e => (e.currentTarget.style.background = "#fff0f0")}
+                onMouseLeave={e => (e.currentTarget.style.background = "")}
+              >
+                <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: blockedUsers.has(targetMenu.uname) ? "#aaa" : "#e53935", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="white"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15H9V8h2v9zm4 0h-2V8h2v9z"/></svg>
+                </span>
+                {blockedUsers.has(targetMenu.uname) ? "Engeli kaldır" : "Engelle"}
               </button>
             )}
             {/* Profil */}
@@ -1241,6 +1346,90 @@ export default function ChatPage() {
               </span>
               Profil
             </button>
+          </div>
+        </>
+      )}
+
+      {/* ── Engellenenler listesi modal ── */}
+      {showBlockList && (
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,0.35)" }} onClick={() => setShowBlockList(false)} />
+          <div style={{
+            position: "fixed", inset: 0, zIndex: 3001,
+            display: "flex", alignItems: "flex-start", justifyContent: "center",
+            paddingTop: "0",
+          }}>
+            <div style={{
+              width: "100%", maxWidth: "480px", height: "100%", maxHeight: "100dvh",
+              background: "white", overflow: "hidden", display: "flex", flexDirection: "column",
+            }}>
+              {/* Header bar */}
+              <div style={{ background: "#5bc0de", padding: "12px 16px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ color: "white", fontSize: "16px", fontWeight: 400 }}> </span>
+              </div>
+              {/* Content */}
+              <div style={{ padding: "20px 16px", flex: 1, overflowY: "auto" }}>
+                <h2 style={{ fontSize: "20px", fontWeight: 400, margin: "0 0 6px", color: "#333" }}>Engellenenler listesi</h2>
+                <p style={{ fontSize: "14px", color: "#555", margin: "0 0 16px" }}>
+                  Bu sohbette engellediğiniz kullanıcıların listesini yönetebilirsiniz.
+                </p>
+                {blockedUsers.size > 0 && (
+                  <button
+                    onClick={() => { void clearAllBlocks(); }}
+                    style={{
+                      background: "#f0a500", color: "white", border: "none",
+                      padding: "8px 18px", borderRadius: "4px", fontSize: "14px",
+                      cursor: "pointer", fontWeight: 600, marginBottom: "16px",
+                    }}
+                  >
+                    Hepsini temizle
+                  </button>
+                )}
+                {blockedUsers.size === 0 ? (
+                  <p style={{ color: "#999", fontSize: "14px", textAlign: "center", marginTop: "40px" }}>
+                    Engellediğiniz kullanıcı bulunmuyor.
+                  </p>
+                ) : (
+                  <div style={{ border: "1px solid #e0e0e0", borderRadius: "4px", overflow: "hidden" }}>
+                    {[...blockedUsers].map((uname, i) => (
+                      <div key={uname} style={{
+                        display: "flex", alignItems: "center", justifyContent: "space-between",
+                        padding: "12px 16px",
+                        background: i % 2 === 0 ? "white" : "#fafafa",
+                        borderBottom: i < blockedUsers.size - 1 ? "1px solid #eee" : "none",
+                      }}>
+                        <span style={{ fontSize: "15px", color: "#333", fontWeight: 500 }}>
+                          {uname.length > 12 ? uname.slice(0, 12) + "..." : uname}
+                        </span>
+                        <button
+                          onClick={() => { void unblockUser(uname); }}
+                          style={{
+                            background: "#d9534f", color: "white", border: "none",
+                            padding: "6px 14px", borderRadius: "4px", fontSize: "13px",
+                            cursor: "pointer", fontWeight: 500,
+                          }}
+                        >
+                          Yoksaymayı kaldır
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {/* Close button */}
+              <div style={{ padding: "12px 16px", borderTop: "1px solid #eee" }}>
+                <button
+                  onClick={() => setShowBlockList(false)}
+                  style={{
+                    width: "100%", padding: "10px", background: "#eee",
+                    border: "none", borderRadius: "4px", cursor: "pointer",
+                    fontSize: "14px", color: "#555",
+                  }}
+                >
+                  Kapat
+                </button>
+              </div>
+            </div>
           </div>
         </>
       )}

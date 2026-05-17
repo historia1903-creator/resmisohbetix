@@ -11,6 +11,10 @@ const router = Router();
 // In-memory heartbeat tracker: sessionId → last ping timestamp
 const lastSeen = new Map<string, number>();
 
+function mapUser(u: typeof onlineUsersTable.$inferSelect) {
+  return { id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString(), status: u.status ?? "online" };
+}
+
 // Cleanup stale sessions every 15s (removes sessions not seen in 25s)
 setInterval(async () => {
   const cutoff = Date.now() - 25_000;
@@ -24,10 +28,7 @@ setInterval(async () => {
     lastSeen.delete(id);
   }
   const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({
-    type: "users",
-    data: users.map((u) => ({ id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString() })),
-  });
+  broadcastMessage({ type: "users", data: users.map(mapUser) });
 }, 15_000);
 
 type SessionUser = { dbUserId: number; accountId: string };
@@ -99,16 +100,19 @@ router.post("/users/join", async (req, res) => {
   lastSeen.set(sessionId, Date.now());
 
   const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({
-    type: "users",
-    data: users.map((u) => ({
-      id: u.id,
-      username: u.username,
-      joinedAt: u.joinedAt.toISOString(),
-    })),
-  });
-
+  broadcastMessage({ type: "users", data: users.map(mapUser) });
   res.json({ sessionId, username });
+});
+
+router.post("/users/status", async (req, res) => {
+  const body = req.body as Record<string, unknown>;
+  const sessionId = String(body["sessionId"] ?? "");
+  const status = String(body["status"] ?? "online");
+  if (!sessionId || !["online", "away", "busy"].includes(status)) { res.json({ ok: false }); return; }
+  await db.update(onlineUsersTable).set({ status }).where(eq(onlineUsersTable.id, sessionId));
+  const users = await db.select().from(onlineUsersTable);
+  broadcastMessage({ type: "users", data: users.map(mapUser) });
+  res.json({ ok: true });
 });
 
 router.post("/users/heartbeat", async (req, res) => {
@@ -141,15 +145,7 @@ router.post("/users/leave", async (req, res) => {
   await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, sessionId));
 
   const users = await db.select().from(onlineUsersTable);
-  broadcastMessage({
-    type: "users",
-    data: users.map((u) => ({
-      id: u.id,
-      username: u.username,
-      joinedAt: u.joinedAt.toISOString(),
-    })),
-  });
-
+  broadcastMessage({ type: "users", data: users.map(mapUser) });
   res.json({ success: true });
 });
 

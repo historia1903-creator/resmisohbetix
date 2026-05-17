@@ -14,6 +14,7 @@ export const onlineUsersTable = pgTable("online_users", {
   id: text("id").primaryKey(),
   username: text("username").notNull().unique(),
   joinedAt: timestamp("joined_at").notNull().defaultNow(),
+  status: text("status").notNull().default("online"),
 });
 
 export const usersTable = pgTable("users", {

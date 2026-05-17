@@ -8,6 +8,7 @@ import goldRouter from "./gold";
 import accountRouter from "./account";
 import profileRouter from "./profile";
 import chatProfilesRouter from "./chatProfiles";
+import blocksRouter from "./blocks";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use(goldRouter);
 router.use(accountRouter);
 router.use(profileRouter);
 router.use(chatProfilesRouter);
+router.use(blocksRouter);
 
 export default router;
