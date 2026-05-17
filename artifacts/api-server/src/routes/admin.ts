@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { db, usersTable, loginEventsTable } from "@workspace/db";
+import { db, usersTable, loginEventsTable, bansTable } from "@workspace/db";
 import { isNull, isNotNull, desc, eq, like } from "drizzle-orm";
 import { randomBytes } from "crypto";
 import { broadcastUsersWithRoles } from "./users";
@@ -124,6 +124,38 @@ router.delete("/admin/users/:id", async (req: Request, res: Response) => {
   if (isNaN(id)) { res.status(400).json({ error: "Geçersiz ID" }); return; }
 
   await db.update(usersTable).set({ deletedAt: new Date() }).where(eq(usersTable.id, id));
+  res.json({ ok: true });
+});
+
+// ── GET /api/admin/bans ── list active bans ────────────────────────
+router.get("/admin/bans", async (req: Request, res: Response) => {
+  if (!requireAdminToken(req, res)) return;
+
+  const bans = await db.select().from(bansTable)
+    .where(eq(bansTable.active, 1))
+    .orderBy(desc(bansTable.createdAt));
+
+  res.json({
+    bans: bans.map((b) => ({
+      id: b.id,
+      username: b.username,
+      ip: b.ip,
+      bannedBy: b.bannedBy,
+      reason: b.reason,
+      expiresAt: b.expiresAt?.toISOString() ?? null,
+      createdAt: b.createdAt.toISOString(),
+    })),
+  });
+});
+
+// ── DELETE /api/admin/bans/:id ── remove ban ───────────────────────
+router.delete("/admin/bans/:id", async (req: Request, res: Response) => {
+  if (!requireAdminToken(req, res)) return;
+
+  const id = parseInt((req.params as { id: string }).id, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Geçersiz ID" }); return; }
+
+  await db.update(bansTable).set({ active: 0 }).where(eq(bansTable.id, id));
   res.json({ ok: true });
 });
 

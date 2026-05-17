@@ -1,14 +1,24 @@
 import { Router, type Request } from "express";
-import { db, usersTable, chatProfilesTable, onlineUsersTable } from "@workspace/db";
+import { db, usersTable, chatProfilesTable, onlineUsersTable, bansTable } from "@workspace/db";
 import { JoinChatBody, LeaveChatBody } from "@workspace/api-zod";
 import { broadcastMessage } from "../lib/websocket";
 import { v4 as uuidv4 } from "uuid";
-import { eq, and, isNotNull } from "drizzle-orm";
+import { eq, and, isNotNull, or, gt, isNull } from "drizzle-orm";
 
 const router = Router();
 
 // In-memory heartbeat tracker: sessionId → last ping timestamp
 const lastSeen = new Map<string, number>();
+
+// Extract real client IP (behind Replit proxy)
+function getClientIp(req: Request): string {
+  const fwd = req.headers["x-forwarded-for"];
+  if (fwd) {
+    const first = Array.isArray(fwd) ? fwd[0] : fwd.split(",")[0];
+    return first?.trim() ?? req.ip ?? "unknown";
+  }
+  return req.ip ?? "unknown";
+}
 
 // Broadcast online users with their role (joins usersTable for role)
 export async function broadcastUsersWithRoles() {
@@ -73,8 +83,35 @@ router.post("/users/join", async (req, res) => {
   const sessionId = parsed.data.sessionId || uuidv4();
   const username = parsed.data.username;
   const sessionUser = getSessionUser(req);
+  const clientIp = getClientIp(req);
 
-  // Check if username is reserved by a deleted account
+  // ── Ban check (by IP or username) ─────────────────────────────
+  const now = new Date();
+  const activeBan = await db.select().from(bansTable)
+    .where(
+      and(
+        eq(bansTable.active, 1),
+        or(eq(bansTable.username, username), eq(bansTable.ip, clientIp)),
+        or(isNull(bansTable.expiresAt), gt(bansTable.expiresAt, now))
+      )
+    )
+    .limit(1);
+
+  if (activeBan.length > 0) {
+    const ban = activeBan[0]!;
+    const reason = ban.reason ? `Sebep: ${ban.reason}` : "";
+    const expiry = ban.expiresAt
+      ? `Bitiş: ${ban.expiresAt.toLocaleString("tr-TR")}`
+      : "Süresiz";
+    res.status(403).json({
+      error: `Banlandınız. ${reason} ${expiry}`.trim(),
+      reason: ban.reason,
+      expiresAt: ban.expiresAt?.toISOString() ?? null,
+    });
+    return;
+  }
+
+  // ── Username reservation checks ────────────────────────────────
   const reservedUser = await db.query.usersTable.findFirst({
     where: and(eq(usersTable.username, username), isNotNull(usersTable.deletedAt)),
   });
@@ -83,7 +120,6 @@ router.post("/users/join", async (req, res) => {
     return;
   }
 
-  // Check if username is reserved in chat_profiles by a different Google account
   const reservedProfile = await db.query.chatProfilesTable.findFirst({
     where: eq(chatProfilesTable.nickname, username),
   });
@@ -92,12 +128,12 @@ router.post("/users/join", async (req, res) => {
     return;
   }
 
-  // If joining with an owned chat_profile, update users.username so visuals stay in sync
   if (reservedProfile && sessionUser && reservedProfile.accountId === sessionUser.accountId) {
     await db.update(usersTable).set({ username }).where(eq(usersTable.accountId, sessionUser.accountId));
   }
 
-  await db.insert(onlineUsersTable).values({ id: sessionId, username }).onConflictDoNothing();
+  // ── Insert online user with IP ─────────────────────────────────
+  await db.insert(onlineUsersTable).values({ id: sessionId, username, ip: clientIp }).onConflictDoNothing();
   lastSeen.set(sessionId, Date.now());
 
   await broadcastUsersWithRoles();

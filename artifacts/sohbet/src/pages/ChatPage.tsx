@@ -210,6 +210,10 @@ export default function ChatPage() {
   const [dmNotice, setDmNotice] = useState<{ room: string; otherUser: string; count: number } | null>(null);
   const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null; role?: string }>>({});
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showBanModal, setShowBanModal] = useState(false);
+  const [banTarget, setBanTarget] = useState("");
+  const [banDuration, setBanDuration] = useState("24hours");
+  const [banReason, setBanReason] = useState("");
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
@@ -229,6 +233,15 @@ export default function ChatPage() {
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
+
+  // Back button fix — prevent navigating back to Google OAuth pages
+  useEffect(() => {
+    window.history.replaceState({ sohbet: true }, "");
+    window.history.pushState({ sohbet: true }, "");
+    const onPop = () => { window.history.pushState({ sohbet: true }, ""); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // F5 fix — restore active modal from sessionStorage after page reload
   const MODAL_KEY = "sohbet_modal";
@@ -278,6 +291,35 @@ export default function ChatPage() {
   const clearAllBlocks = async () => {
     await fetch(`/api/blocks?sessionId=${sessionId}`, { method: "DELETE" }).catch(() => {});
     setBlockedUsers(new Set());
+  };
+
+  // Kick / ban handlers (mod & admin only)
+  const kickUser = async (targetUsername: string) => {
+    setTargetMenu(null);
+    if (!confirm(`"${targetUsername}" sohbetten kovulsun mu?`)) return;
+    const r = await fetch("/api/moderation/kick", {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetUsername }),
+    });
+    if (!r.ok) {
+      const d = await r.json() as { error?: string };
+      alert(d.error ?? "Bir hata oluştu.");
+    }
+  };
+
+  const banUser = async () => {
+    const r = await fetch("/api/moderation/ban", {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetUsername: banTarget, duration: banDuration, reason: banReason }),
+    });
+    setShowBanModal(false);
+    setBanReason("");
+    if (!r.ok) {
+      const d = await r.json() as { error?: string };
+      alert(d.error ?? "Bir hata oluştu.");
+    }
   };
 
   // Status change handler
@@ -376,6 +418,28 @@ export default function ChatPage() {
           );
         } else if (payload.type === "users") {
           queryClient.setQueryData(getGetOnlineUsersQueryKey(), payload.data);
+        } else if (payload.type === "kicked") {
+          const kData = payload.data as { username: string };
+          if (kData.username === usernameRef.current) {
+            sessionStorage.removeItem(SESSION_KEY);
+            sessionStorage.removeItem(USERNAME_KEY);
+            setSessionId("");
+            setUsername("");
+            alert("Sohbetten kovuldunuz.");
+          }
+        } else if (payload.type === "banned") {
+          const bData = payload.data as { username: string; reason?: string | null; expiresAt?: string | null };
+          if (bData.username === usernameRef.current) {
+            sessionStorage.removeItem(SESSION_KEY);
+            sessionStorage.removeItem(USERNAME_KEY);
+            setSessionId("");
+            setUsername("");
+            const r = bData.reason ? `\nSebep: ${bData.reason}` : "";
+            const e = bData.expiresAt
+              ? `\nBitiş: ${new Date(bData.expiresAt).toLocaleString("tr-TR")}`
+              : "\nSüresiz ban";
+            alert(`Banlandınız.${r}${e}`);
+          }
         }
       } catch {}
     };
@@ -1304,6 +1368,63 @@ export default function ChatPage() {
       {/* Admin panel modal */}
       {showAdmin && <AdminModal onClose={() => setShowAdmin(false)} />}
 
+      {/* Ban modal */}
+      {showBanModal && (
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 5000, background: "rgba(0,0,0,0.5)" }} onClick={() => setShowBanModal(false)} />
+          <div style={{ position: "fixed", inset: 0, zIndex: 5001, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+            <div style={{ background: "white", borderRadius: "10px", padding: "24px", width: "100%", maxWidth: "400px", boxShadow: "0 8px 40px rgba(0,0,0,0.3)" }}>
+              <h3 style={{ margin: "0 0 16px", fontSize: "17px", color: "#d32f2f" }}>🚫 Ban: {banTarget}</h3>
+              <div style={{ marginBottom: "14px" }}>
+                <div style={{ fontSize: "13px", fontWeight: 600, color: "#555", marginBottom: "8px" }}>Ban Süresi:</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {[
+                    { val: "5min",     label: "5 Dakika" },
+                    { val: "30min",    label: "30 Dakika" },
+                    { val: "1hour",    label: "1 Saat" },
+                    { val: "24hours",  label: "24 Saat" },
+                    { val: "48hours",  label: "48 Saat" },
+                    { val: "permanent",label: "Süresiz" },
+                  ].map(({ val, label }) => (
+                    <button
+                      key={val}
+                      onClick={() => setBanDuration(val)}
+                      style={{
+                        padding: "6px 12px", borderRadius: "5px", fontSize: "13px", cursor: "pointer",
+                        border: banDuration === val ? "2px solid #d32f2f" : "1px solid #ccc",
+                        background: banDuration === val ? "#fdecea" : "white",
+                        fontWeight: banDuration === val ? 700 : 400,
+                        color: banDuration === val ? "#d32f2f" : "#333",
+                      }}
+                    >{label}</button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ marginBottom: "18px" }}>
+                <div style={{ fontSize: "13px", fontWeight: 600, color: "#555", marginBottom: "6px" }}>Sebep (isteğe bağlı):</div>
+                <input
+                  type="text"
+                  value={banReason}
+                  onChange={e => setBanReason(e.target.value)}
+                  placeholder="Ban sebebini yazın…"
+                  style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #ccc", borderRadius: "6px", fontSize: "14px", boxSizing: "border-box" }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <button
+                  onClick={() => void banUser()}
+                  style={{ flex: 1, background: "#d32f2f", color: "white", border: "none", borderRadius: "6px", padding: "10px", fontSize: "15px", fontWeight: 700, cursor: "pointer" }}
+                >Banla</button>
+                <button
+                  onClick={() => { setShowBanModal(false); setBanReason(""); }}
+                  style={{ flex: 1, background: "#f5f5f5", color: "#555", border: "1px solid #ddd", borderRadius: "6px", padding: "10px", fontSize: "15px", cursor: "pointer" }}
+                >İptal</button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
       {/* User / Message popup — unified for all users */}
       {targetMenu && (
         <>
@@ -1364,7 +1485,7 @@ export default function ChatPage() {
             {!targetMenu.isOwn && (
               <button
                 onClick={() => blockedUsers.has(targetMenu.uname) ? unblockUser(targetMenu.uname) : blockUser(targetMenu.uname)}
-                style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: blockedUsers.has(targetMenu.uname) ? "#e53935" : "#e53935", textAlign: "left" }}
+                style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#e53935", textAlign: "left" }}
                 onMouseEnter={e => (e.currentTarget.style.background = "#fff0f0")}
                 onMouseLeave={e => (e.currentTarget.style.background = "")}
               >
@@ -1374,6 +1495,37 @@ export default function ChatPage() {
                 {blockedUsers.has(targetMenu.uname) ? "Engeli kaldır" : "Engelle"}
               </button>
             )}
+            {/* Ban / Kov — visible to mods & admins, NOT against admins */}
+            {(() => {
+              const myRole = (onlineUsers as unknown as User[]).find(u => u.username === username)?.role ?? "user";
+              const canMod = myRole === "moderator" || myRole === "administrator";
+              const targetRole = (onlineUsers as unknown as User[]).find(u => u.username === targetMenu.uname)?.role
+                ?? profileVisuals[targetMenu.uname]?.role ?? "user";
+              const canAct = !targetMenu.isOwn && canMod && targetRole !== "administrator"
+                && (myRole === "administrator" || targetRole === "user");
+              return canAct ? (
+                <>
+                  <button
+                    onClick={() => { setTargetMenu(null); setBanTarget(targetMenu.uname); setBanDuration("24hours"); setShowBanModal(true); }}
+                    style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#d32f2f", textAlign: "left", fontWeight: 600 }}
+                    onMouseEnter={e => (e.currentTarget.style.background = "#ffeaea")}
+                    onMouseLeave={e => (e.currentTarget.style.background = "")}
+                  >
+                    <span style={{ width: "16px", height: "16px", borderRadius: "3px", background: "#d32f2f", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: "10px", color: "white", fontWeight: 700 }}>B</span>
+                    Ban
+                  </button>
+                  <button
+                    onClick={() => void kickUser(targetMenu.uname)}
+                    style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 14px", background: "none", border: "none", cursor: "pointer", fontSize: "13px", color: "#e67e00", textAlign: "left", fontWeight: 600 }}
+                    onMouseEnter={e => (e.currentTarget.style.background = "#fff8e1")}
+                    onMouseLeave={e => (e.currentTarget.style.background = "")}
+                  >
+                    <span style={{ width: "16px", height: "16px", borderRadius: "3px", background: "#e67e00", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: "10px", color: "white", fontWeight: 700 }}>K</span>
+                    Kov
+                  </button>
+                </>
+              ) : null;
+            })()}
             {/* Profil */}
             <button
               onClick={() => {

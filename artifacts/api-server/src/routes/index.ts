@@ -11,6 +11,7 @@ import chatProfilesRouter from "./chatProfiles";
 import blocksRouter from "./blocks";
 import membersRouter from "./members";
 import adminRouter from "./admin";
+import moderationRouter from "./moderation";
 
 const router: IRouter = Router();
 
@@ -26,5 +27,6 @@ router.use(chatProfilesRouter);
 router.use(blocksRouter);
 router.use(membersRouter);
 router.use(adminRouter);
+router.use(moderationRouter);
 
 export default router;

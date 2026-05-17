@@ -1,5 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
 
+interface BanRecord {
+  id: number;
+  username: string;
+  ip: string | null;
+  bannedBy: string;
+  reason: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
 interface AdminUser {
   id: number;
   username: string;
@@ -41,6 +51,7 @@ export default function AdminModal({ onClose }: Props) {
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<"users" | "bans">("users");
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [nickFilter, setNickFilter] = useState("");
@@ -48,6 +59,8 @@ export default function AdminModal({ onClose }: Props) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [openDropdown, setOpenDropdown] = useState<number | null>(null);
   const [roleUpdating, setRoleUpdating] = useState<Set<number>>(new Set());
+  const [bans, setBans] = useState<BanRecord[]>([]);
+  const [bansLoading, setBansLoading] = useState(false);
 
   const handleAuth = async () => {
     setAuthError("");
@@ -84,6 +97,27 @@ export default function AdminModal({ onClose }: Props) {
     const interval = setInterval(() => { void loadUsers(token, nickFilter); }, 30_000);
     return () => clearInterval(interval);
   }, [phase, token, loadUsers, nickFilter]);
+
+  const loadBans = useCallback(async (tk: string) => {
+    setBansLoading(true);
+    try {
+      const r = await fetch(`/api/admin/bans?token=${tk}`);
+      if (!r.ok) return;
+      const data = await r.json() as { bans: BanRecord[] };
+      setBans(data.bans);
+    } finally { setBansLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (phase === "panel" && token && activeTab === "bans") {
+      void loadBans(token);
+    }
+  }, [phase, token, activeTab, loadBans]);
+
+  const handleRemoveBan = async (id: number) => {
+    await fetch(`/api/admin/bans/${id}?token=${token}`, { method: "DELETE" });
+    setBans((prev) => prev.filter((b) => b.id !== id));
+  };
 
   const handleSearch = () => void loadUsers(token, nickFilter);
 
@@ -186,7 +220,26 @@ export default function AdminModal({ onClose }: Props) {
 
       <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "28px 20px" }}>
         {/* Title */}
-        <h1 style={{ fontSize: "28px", fontWeight: 400, color: "#e67e00", margin: "0 0 24px" }}>Control panel</h1>
+        <h1 style={{ fontSize: "28px", fontWeight: 400, color: "#e67e00", margin: "0 0 16px" }}>Control panel</h1>
+
+        {/* Tabs */}
+        <div style={{ display: "flex", gap: "0", marginBottom: "24px", borderBottom: "2px solid #ddd" }}>
+          {(["users", "bans"] as const).map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              style={{
+                padding: "8px 20px", background: "none", border: "none", cursor: "pointer",
+                fontSize: "14px", fontWeight: activeTab === tab ? 700 : 400,
+                color: activeTab === tab ? "#e67e00" : "#666",
+                borderBottom: activeTab === tab ? "3px solid #e67e00" : "3px solid transparent",
+                marginBottom: "-2px",
+              }}
+            >
+              {tab === "users" ? "👤 Kullanıcılar" : "🚫 Banlar"}
+            </button>
+          ))}
+        </div>
 
         {/* Breadcrumb row */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px", flexWrap: "wrap" }}>
@@ -205,6 +258,62 @@ export default function AdminModal({ onClose }: Props) {
           </button>
         </div>
 
+        {activeTab === "bans" && (
+          <div style={{ overflowX: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "12px" }}>
+              <button onClick={() => void loadBans(token)} style={{ background: "#eee", border: "1px solid #ccc", borderRadius: "4px", padding: "6px 14px", fontSize: "13px", cursor: "pointer" }}>
+                ↻ Yenile
+              </button>
+              <span style={{ fontSize: "13px", color: "#888" }}>
+                {bansLoading ? "Yükleniyor…" : `${bans.length} aktif ban`}
+              </span>
+            </div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid #ddd", background: "#fafafa" }}>
+                  <th style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>Nick</th>
+                  <th style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>IP</th>
+                  <th style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>Banlayan</th>
+                  <th style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>Sebep</th>
+                  <th style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>Bitiş</th>
+                  <th style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>Tarih</th>
+                  <th style={{ padding: "8px" }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {bans.length === 0 && !bansLoading && (
+                  <tr><td colSpan={7} style={{ padding: "20px", textAlign: "center", color: "#888" }}>Aktif ban yok.</td></tr>
+                )}
+                {bans.map((ban, i) => {
+                  const created = fmtDate(ban.createdAt);
+                  const expires = ban.expiresAt ? fmtDate(ban.expiresAt) : null;
+                  return (
+                    <tr key={ban.id} style={{ borderBottom: "1px solid #eee", background: i % 2 === 0 ? "white" : "#fafafa" }}>
+                      <td style={{ padding: "10px 8px", fontWeight: 700, color: "#d32f2f" }}>{ban.username}</td>
+                      <td style={{ padding: "10px 8px", fontFamily: "monospace", fontSize: "12px", color: "#555" }}>{ban.ip ?? "—"}</td>
+                      <td style={{ padding: "10px 8px", color: "#444" }}>{ban.bannedBy}</td>
+                      <td style={{ padding: "10px 8px", color: "#666" }}>{ban.reason ?? "—"}</td>
+                      <td style={{ padding: "10px 8px", color: expires ? "#c62828" : "#888", fontSize: "12px" }}>
+                        {expires ? <>{expires.date}<br /><span style={{ color: "#888" }}>{expires.time}</span></> : "Süresiz"}
+                      </td>
+                      <td style={{ padding: "10px 8px", color: "#888", fontSize: "12px" }}>
+                        {created.date}<br />{created.time}
+                      </td>
+                      <td style={{ padding: "10px 8px" }}>
+                        <button
+                          onClick={() => void handleRemoveBan(ban.id)}
+                          style={{ background: "#d9534f", color: "white", border: "none", borderRadius: "4px", padding: "5px 12px", fontSize: "12px", cursor: "pointer", fontWeight: 600 }}
+                        >Kaldır</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === "users" && (<>
         {/* Count */}
         <div style={{
           display: "inline-block", background: "#f0f0f0", border: "1px solid #ddd",
@@ -366,6 +475,7 @@ export default function AdminModal({ onClose }: Props) {
             </tbody>
           </table>
         </div>
+        </>)}
       </div>
     </div>
   );

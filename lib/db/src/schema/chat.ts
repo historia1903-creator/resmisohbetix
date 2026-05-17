@@ -15,6 +15,18 @@ export const onlineUsersTable = pgTable("online_users", {
   username: text("username").notNull().unique(),
   joinedAt: timestamp("joined_at").notNull().defaultNow(),
   status: text("status").notNull().default("online"),
+  ip: text("ip"),
+});
+
+export const bansTable = pgTable("bans", {
+  id: serial("id").primaryKey(),
+  username: text("username").notNull(),
+  ip: text("ip"),
+  bannedBy: text("banned_by").notNull(),
+  reason: text("reason"),
+  expiresAt: timestamp("expires_at"),
+  active: integer("active").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
 export const usersTable = pgTable("users", {
