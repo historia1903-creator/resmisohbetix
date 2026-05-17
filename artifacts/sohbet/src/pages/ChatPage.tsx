@@ -611,18 +611,20 @@ export default function ChatPage() {
     }).catch(() => {});
   }, [messages, activeRoom, isLoggedIn, username, sessionId]);
 
-  // Music player control — Kral FM Turkish pop radio
+  // Music player control — Turkish pop radio via server proxy (no CORS)
   useEffect(() => {
-    const STREAM = "https://playerservices.streamtheworld.com/api/livestream-redirect/KRALFM_SC";
-    if (!musicRef.current) {
-      musicRef.current = new Audio(STREAM);
-      musicRef.current.volume = 0.7;
-    }
     if (musicPlaying) {
+      // Always recreate to reset any error state; never preload
+      if (musicRef.current) { musicRef.current.pause(); musicRef.current.src = ""; }
+      const audio = new Audio();
+      audio.preload = "none";
+      audio.src = "/api/radio/stream";
+      audio.volume = 0.7;
+      musicRef.current = audio;
       setMusicError(false);
-      musicRef.current.play().catch(() => { setMusicError(true); setMusicPlaying(false); });
+      audio.play().catch(() => { setMusicError(true); setMusicPlaying(false); });
     } else {
-      musicRef.current.pause();
+      if (musicRef.current) { musicRef.current.pause(); musicRef.current.src = ""; }
     }
   }, [musicPlaying]);
 
@@ -789,6 +791,11 @@ export default function ChatPage() {
 
   // For DM tabs, only show the 2 participants
   const activeDmTab = privateTabs.find((t) => t.room === activeRoom);
+
+  // Photo permission: only administrator / moderator / VIP can send photos
+  const myOwnRole = (onlineUsers as User[]).find((u) => u.username === username)?.role ?? profileVisuals[username]?.role ?? "user";
+  const myVip = profileVisuals[username]?.isVip ?? false;
+  const canSendPhoto = isLoggedIn && (myOwnRole === "administrator" || myOwnRole === "moderator" || myVip);
   const baseUsers = activeDmTab
     ? (onlineUsers as User[]).filter((u) => u.username === username || u.username === activeDmTab.otherUser)
     : (onlineUsers as User[]);
@@ -1345,6 +1352,7 @@ export default function ChatPage() {
                       A
                     </button>
 
+                    {canSendPhoto && (
                     <button
                       onClick={() => fileInputRef.current?.click()}
                       disabled={isUploadingPhoto}
@@ -1357,6 +1365,7 @@ export default function ChatPage() {
                     >
                       {isUploadingPhoto ? "⏳" : "📷"}
                     </button>
+                    )}
 
                     <button
                       style={{ background: "none", border: "none", cursor: "pointer", fontSize: "14px", color: "#555", padding: "0 2px", lineHeight: 1 }}
@@ -1415,7 +1424,7 @@ export default function ChatPage() {
                         const res = await fetch("/api/upload", { method: "POST", body: form });
                         if (!res.ok) throw new Error("upload failed");
                         const { url } = await res.json() as { url: string };
-                        await sendMessage.mutateAsync({ data: { username, text: `__img__:${url}`, room: ROOM } });
+                        await sendMessage.mutateAsync({ data: { username, text: `__img__:${url}`, room: activeRoom } });
                       } catch {
                         alert("Fotoğraf yüklenemedi. Lütfen tekrar deneyin.");
                       } finally {

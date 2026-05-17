@@ -206,18 +206,34 @@
   overflow: hidden;
 }
 
-/* ── Users panel (thick black border + rain bg) ── */
+/* ── Users panel (thick black border + animated rain bg) ── */
 .users-panel {
   border: 3px solid #1a1a1a;
   border-radius: 12px;
   background-color: #dff0fb;
-  background-image: repeating-linear-gradient(
-    -55deg,
-    transparent,
-    transparent 18px,
-    rgba(135, 206, 250, 0.35) 18px,
-    rgba(135, 206, 250, 0.35) 19px
-  );
+  background-image:
+    repeating-linear-gradient(
+      -60deg,
+      transparent,
+      transparent 22px,
+      rgba(0, 180, 255, 0.20) 22px,
+      rgba(0, 180, 255, 0.20) 23px
+    ),
+    repeating-linear-gradient(
+      -60deg,
+      transparent,
+      transparent 50px,
+      rgba(100, 60, 230, 0.10) 50px,
+      rgba(100, 60, 230, 0.10) 51px
+    ),
+    repeating-linear-gradient(
+      -60deg,
+      transparent,
+      transparent 38px,
+      rgba(0, 220, 180, 0.07) 38px,
+      rgba(0, 220, 180, 0.07) 39px
+    );
+  animation: rainMove 4s linear infinite;
   overflow: hidden;
   display: flex;
   flex-direction: column;
