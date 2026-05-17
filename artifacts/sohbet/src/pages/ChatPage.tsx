@@ -455,7 +455,17 @@ export default function ChatPage() {
         }
       } catch {}
     };
+    ws.onopen = () => {
+      // Refresh online users list as soon as WS is connected
+      queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
+    };
     ws.onerror = () => {};
+    ws.onclose = () => {
+      // Try to reconnect after 3 seconds if connection drops
+      setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
+      }, 3000);
+    };
     return () => ws.close();
   }, [queryClient]);
 
