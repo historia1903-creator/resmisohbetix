@@ -233,6 +233,7 @@ export default function ChatPage() {
   const activeRoomRef = useRef<string>("sohbet");
   const privateTabsRef = useRef<Array<{ room: string; otherUser: string }>>([]);
   const usernameRef = useRef<string>("");
+  const onlineUsersRef = useRef<User[]>([]);
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
@@ -357,10 +358,13 @@ export default function ChatPage() {
   const { data: onlineUsers = [] } = useGetOnlineUsers({
     query: {
       queryKey: getGetOnlineUsersQueryKey(),
-      refetchInterval: isLoggedIn ? 15000 : false,
+      refetchInterval: isLoggedIn ? 5000 : false,
       enabled: isLoggedIn,
     },
   });
+
+  // Keep onlineUsersRef in sync (must be after onlineUsers is declared above)
+  useEffect(() => { onlineUsersRef.current = onlineUsers as User[]; }, [onlineUsers]);
 
   const joinChat = useJoinChat();
   const sendMessage = useSendMessage();
@@ -594,6 +598,46 @@ export default function ChatPage() {
     const id = setInterval(beat, 10_000);
     return () => clearInterval(id);
   }, [sessionId, username]);
+
+  // Watchdog: if user is not visible in the online list for 20s, auto-logout
+  // This handles "0 online" broken-connection scenarios on mobile
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let missingStart: number | null = null;
+
+    const check = () => {
+      const uname = usernameRef.current;
+      if (!uname) { missingStart = null; return; }
+      const inList = onlineUsersRef.current.some((u) => u.username === uname);
+      if (inList) {
+        missingStart = null;
+      } else {
+        if (missingStart === null) {
+          missingStart = Date.now();
+        } else if (Date.now() - missingStart > 20_000) {
+          missingStart = null;
+          sessionStorage.removeItem(SESSION_KEY);
+          sessionStorage.removeItem(USERNAME_KEY);
+          setSessionId("");
+          setUsername("");
+          setIsLoggedInView(false);
+        }
+      }
+    };
+
+    // Start checking after a 5s grace period (allow rejoin/WS to complete first)
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    const grace = setTimeout(() => {
+      check();
+      intervalId = setInterval(check, 3000);
+    }, 5000);
+
+    return () => {
+      clearTimeout(grace);
+      if (intervalId) clearInterval(intervalId);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn]);
 
   // Google OAuth callback detection
   useEffect(() => {
