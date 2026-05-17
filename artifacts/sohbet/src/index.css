@@ -95,6 +95,12 @@
   letter-spacing: 0.5px;
 }
 
+/* ── DM notification pulse ── */
+@keyframes dmPulse {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
 /* ── Chat background — animated neon rain ── */
 @keyframes rainMove {
   from { background-position: 0 0, 0 0, 0 0; }

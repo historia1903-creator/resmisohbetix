@@ -11,9 +11,9 @@ const router = Router();
 // In-memory heartbeat tracker: sessionId → last ping timestamp
 const lastSeen = new Map<string, number>();
 
-// Cleanup stale sessions every 60s (removes sessions not seen in 90s)
+// Cleanup stale sessions every 15s (removes sessions not seen in 25s)
 setInterval(async () => {
-  const cutoff = Date.now() - 90_000;
+  const cutoff = Date.now() - 25_000;
   const staleIds: string[] = [];
   for (const [id, ts] of lastSeen.entries()) {
     if (ts < cutoff) staleIds.push(id);
@@ -28,7 +28,7 @@ setInterval(async () => {
     type: "users",
     data: users.map((u) => ({ id: u.id, username: u.username, joinedAt: u.joinedAt.toISOString() })),
   });
-}, 60_000);
+}, 15_000);
 
 type SessionUser = { dbUserId: number; accountId: string };
 

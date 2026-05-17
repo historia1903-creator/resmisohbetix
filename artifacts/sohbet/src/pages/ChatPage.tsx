@@ -185,6 +185,8 @@ export default function ChatPage() {
   const [targetMenu, setTargetMenu] = useState<{ uname: string; isOwn: boolean; x: number; y: number; photoUrl?: string | null } | null>(null);
   const [activeRoom, setActiveRoom] = useState<string>("sohbet");
   const [privateTabs, setPrivateTabs] = useState<Array<{ room: string; otherUser: string }>>([]);
+  const [dmUnread, setDmUnread] = useState<Record<string, number>>({});
+  const [dmNotice, setDmNotice] = useState<{ room: string; otherUser: string; count: number } | null>(null);
   const [profileVisuals, setProfileVisuals] = useState<Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null }>>({});
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
@@ -194,9 +196,18 @@ export default function ChatPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tabsScrollRef = useRef<HTMLDivElement>(null);
+  const activeRoomRef = useRef<string>("sohbet");
+  const privateTabsRef = useRef<Array<{ room: string; otherUser: string }>>([]);
+  const usernameRef = useRef<string>("");
   const queryClient = useQueryClient();
 
   const isLoggedIn = !!sessionId && !!username;
+
+  // Keep refs in sync so WS closure can read latest values without re-creating the effect
+  useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
+  useEffect(() => { privateTabsRef.current = privateTabs; }, [privateTabs]);
+  useEffect(() => { usernameRef.current = username; }, [username]);
 
   const { data: messages = [] } = useGetMessages(
     { room: activeRoom },
@@ -234,9 +245,31 @@ export default function ChatPage() {
             getGetMessagesQueryKey({ room: msg.room }),
             (old: Msg[]) => [...(old ?? []), msg]
           );
+
+          // Handle incoming DM — auto-open tab and track unread
+          const me = usernameRef.current;
+          if (msg.room.startsWith("dm_") && me && msg.room.includes(me) && msg.username !== me) {
+            const otherUser = msg.username;
+            const room = msg.room;
+
+            // Add tab if not already open
+            setPrivateTabs((prev) => {
+              if (prev.find((t) => t.room === room)) return prev;
+              return [...prev, { room, otherUser }];
+            });
+
+            // If not currently viewing this DM, increment unread and show notice
+            if (activeRoomRef.current !== room) {
+              setDmUnread((prev) => {
+                const next = { ...prev, [room]: (prev[room] ?? 0) + 1 };
+                setDmNotice({ room, otherUser, count: next[room] });
+                return next;
+              });
+            }
+          }
+
           // Detect @mentions in new messages
-          const msgData = msg;
-          const mentionMatches = msgData.text.match(/@([\w\u00C0-\u024F\u0400-\u04FF\u00B2-\u00B3!?*♥♦♠♣★☆«»™©®]+)/g);
+          const mentionMatches = msg.text.match(/@([\w\u00C0-\u024F\u0400-\u04FF\u00B2-\u00B3!?*♥♦♠♣★☆«»™©®]+)/g);
           if (mentionMatches && mentionMatches.length > 0) {
             const nicks = mentionMatches.map((m) => m.slice(1));
             setMentionedUsers((prev) => {
@@ -244,7 +277,6 @@ export default function ChatPage() {
               nicks.forEach((n) => next.add(n));
               return next;
             });
-            // Auto-clear after 4 seconds
             setTimeout(() => {
               setMentionedUsers((prev) => {
                 const next = new Set(prev);
@@ -258,14 +290,14 @@ export default function ChatPage() {
             getGetMessagesQueryKey({ room: ROOM }),
             (old: Msg[]) => (old ?? []).filter((m) => m.id !== payload.data.id)
           );
-        } else if (payload.type === "users" && isLoggedIn) {
+        } else if (payload.type === "users") {
           queryClient.setQueryData(getGetOnlineUsersQueryKey(), payload.data);
         }
       } catch {}
     };
     ws.onerror = () => {};
     return () => ws.close();
-  }, [queryClient, isLoggedIn]);
+  }, [queryClient]);
 
   // Fetch profile visuals (nick/text colors) for all users
   useEffect(() => {
@@ -318,7 +350,7 @@ export default function ChatPage() {
       }).catch(() => {});
     };
     beat();
-    const id = setInterval(beat, 30_000);
+    const id = setInterval(beat, 10_000);
     return () => clearInterval(id);
   }, [sessionId]);
 
@@ -356,15 +388,22 @@ export default function ChatPage() {
     [joinChat, queryClient]
   );
 
+  const switchRoom = useCallback((room: string) => {
+    setActiveRoom(room);
+    setDmUnread((prev) => { if (!prev[room]) return prev; const next = { ...prev }; delete next[room]; return next; });
+    setDmNotice((n) => n?.room === room ? null : n);
+  }, []);
+
   const openPrivateChat = useCallback((otherUser: string) => {
     const room = `dm_${[username, otherUser].sort().join("__")}`;
     setPrivateTabs((prev) => prev.find((t) => t.room === room) ? prev : [...prev, { room, otherUser }]);
-    setActiveRoom(room);
+    switchRoom(room);
     setTargetMenu(null);
-  }, [username]);
+  }, [username, switchRoom]);
 
   const closePrivateTab = useCallback((room: string) => {
     setPrivateTabs((prev) => prev.filter((t) => t.room !== room));
+    setDmUnread((prev) => { const next = { ...prev }; delete next[room]; return next; });
     setActiveRoom((cur) => cur === room ? "sohbet" : cur);
   }, []);
 
@@ -580,38 +619,67 @@ export default function ChatPage() {
         className="tab-strip"
         style={{ display: "flex", alignItems: "center", height: "36px", flexShrink: 0, padding: "0 4px" }}
       >
-        <div style={{ flex: 1, display: "flex", alignItems: "center", paddingLeft: "4px", gap: "2px", overflow: "hidden" }}>
+        {/* Scroll-left arrow — only shown when there are private tabs */}
+        {privateTabs.length > 0 && (
+          <button
+            onClick={() => tabsScrollRef.current?.scrollBy({ left: -80, behavior: "smooth" })}
+            style={{ flexShrink: 0, width: "20px", height: "26px", background: "rgba(255,255,255,0.3)", border: "1px solid rgba(255,255,255,0.5)", borderRadius: "4px", cursor: "pointer", fontSize: "12px", display: "flex", alignItems: "center", justifyContent: "center", color: "#444", padding: 0 }}
+          >‹</button>
+        )}
+
+        {/* Scrollable tabs area */}
+        <div
+          ref={tabsScrollRef}
+          style={{ flex: 1, display: "flex", alignItems: "center", paddingLeft: "4px", gap: "2px", overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none" }}
+        >
           <button
             className="tab-btn"
-            onClick={() => setActiveRoom("sohbet")}
+            onClick={() => switchRoom("sohbet")}
             style={{ fontWeight: activeRoom === "sohbet" ? 700 : 400, opacity: activeRoom === "sohbet" ? 1 : 0.7, flexShrink: 0 }}
           >⊢sohbet⊣</button>
-          {privateTabs.map((tab) => (
-            <div
-              key={tab.room}
-              onClick={() => setActiveRoom(tab.room)}
-              style={{
-                display: "flex", alignItems: "center", gap: "3px", flexShrink: 0,
-                padding: "3px 6px 3px 8px", borderRadius: "4px", cursor: "pointer",
-                background: activeRoom === tab.room ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.15)",
-                border: "1px solid rgba(255,255,255,0.4)",
-                fontSize: "12px", color: "#222", maxWidth: "90px",
-              }}
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0 }}>
-                <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
-              </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "52px", fontWeight: activeRoom === tab.room ? 700 : 400 }}>
-                {tab.otherUser}
-              </span>
-              <span
-                onClick={(e) => { e.stopPropagation(); closePrivateTab(tab.room); }}
-                style={{ fontSize: "14px", color: "#666", lineHeight: 1, cursor: "pointer", padding: "0 1px", flexShrink: 0 }}
-              >×</span>
-            </div>
-          ))}
+          {privateTabs.map((tab) => {
+            const unread = dmUnread[tab.room] ?? 0;
+            return (
+              <div
+                key={tab.room}
+                onClick={() => switchRoom(tab.room)}
+                style={{
+                  display: "flex", alignItems: "center", gap: "3px", flexShrink: 0,
+                  padding: "3px 6px 3px 8px", borderRadius: "4px", cursor: "pointer",
+                  background: activeRoom === tab.room ? "rgba(255,255,255,0.4)" : "rgba(255,255,255,0.18)",
+                  border: `1px solid ${unread > 0 ? "#e91e8c" : "rgba(255,255,255,0.4)"}`,
+                  fontSize: "12px", color: "#222", maxWidth: "110px", position: "relative",
+                }}
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill={unread > 0 ? "#e91e8c" : "currentColor"} style={{ flexShrink: 0 }}>
+                  <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+                </svg>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "52px", fontWeight: activeRoom === tab.room ? 700 : 400 }}>
+                  {tab.otherUser}
+                </span>
+                {unread > 0 && (
+                  <span style={{ background: "#e91e8c", color: "white", borderRadius: "8px", fontSize: "10px", fontWeight: 700, padding: "0 4px", minWidth: "16px", textAlign: "center", flexShrink: 0 }}>
+                    {unread}
+                  </span>
+                )}
+                <span
+                  onClick={(e) => { e.stopPropagation(); closePrivateTab(tab.room); }}
+                  style={{ fontSize: "14px", color: "#666", lineHeight: 1, cursor: "pointer", padding: "0 1px", flexShrink: 0 }}
+                >×</span>
+              </div>
+            );
+          })}
         </div>
-        {/* Right side: "X Online" when logged in, "Nik arama" placeholder otherwise */}
+
+        {/* Scroll-right arrow */}
+        {privateTabs.length > 0 && (
+          <button
+            onClick={() => tabsScrollRef.current?.scrollBy({ left: 80, behavior: "smooth" })}
+            style={{ flexShrink: 0, width: "20px", height: "26px", background: "rgba(255,255,255,0.3)", border: "1px solid rgba(255,255,255,0.5)", borderRadius: "4px", cursor: "pointer", fontSize: "12px", display: "flex", alignItems: "center", justifyContent: "center", color: "#444", padding: 0 }}
+          >›</button>
+        )}
+
+        {/* Right side: "X Online" */}
         <div style={{ width: `${PANEL_W}px`, paddingLeft: "4px", paddingRight: "4px", textAlign: "center", flexShrink: 0 }}>
           {isLoggedInView ? (
             <span style={{ fontSize: "13px", color: "#444", fontWeight: 500 }}>
@@ -735,6 +803,30 @@ export default function ChatPage() {
                 })}
                 <div ref={bottomRef} />
               </div>
+
+              {/* ── DM notification banner ── */}
+              {dmNotice && (
+                <div
+                  onClick={() => switchRoom(dmNotice.room)}
+                  style={{
+                    flexShrink: 0, cursor: "pointer",
+                    background: "linear-gradient(90deg, #e91e8c, #9c27b0)",
+                    color: "white", fontSize: "12px", fontWeight: 600,
+                    padding: "5px 10px", display: "flex", alignItems: "center", gap: "8px",
+                    boxShadow: "0 -2px 8px rgba(233,30,140,0.3)",
+                    animation: "dmPulse 0.6s ease",
+                  }}
+                >
+                  <span style={{ fontSize: "15px" }}>💬</span>
+                  <span style={{ flex: 1 }}>
+                    <strong>{dmNotice.otherUser}</strong> sana {dmNotice.count} yeni mesaj gönderdi — aç
+                  </span>
+                  <span
+                    onClick={(e) => { e.stopPropagation(); setDmNotice(null); }}
+                    style={{ fontSize: "16px", opacity: 0.8, lineHeight: 1, padding: "0 2px" }}
+                  >×</span>
+                </div>
+              )}
 
               {/* ── Message input bar (position relative for emoji panel) ── */}
               <div style={{ position: "relative", flexShrink: 0 }}>
