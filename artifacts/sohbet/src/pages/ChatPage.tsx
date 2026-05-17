@@ -214,6 +214,9 @@ export default function ChatPage() {
   const [banTarget, setBanTarget] = useState("");
   const [banDuration, setBanDuration] = useState("24hours");
   const [banReason, setBanReason] = useState("");
+  const [kickedNotice, setKickedNotice] = useState(false);
+  const [bannedNotice, setBannedNotice] = useState<{ reason?: string | null; expiresAt?: string | null } | null>(null);
+  const [modToast, setModToast] = useState<string | null>(null);
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
@@ -294,6 +297,11 @@ export default function ChatPage() {
   };
 
   // Kick / ban handlers (mod & admin only)
+  const showToast = (msg: string) => {
+    setModToast(msg);
+    setTimeout(() => setModToast(null), 3500);
+  };
+
   const kickUser = async (targetUsername: string) => {
     setTargetMenu(null);
     if (!confirm(`"${targetUsername}" sohbetten kovulsun mu?`)) return;
@@ -304,7 +312,9 @@ export default function ChatPage() {
     });
     if (!r.ok) {
       const d = await r.json() as { error?: string };
-      alert(d.error ?? "Bir hata oluştu.");
+      showToast(`❌ ${d.error ?? "Bir hata oluştu."}`);
+    } else {
+      showToast(`✅ "${targetUsername}" sohbetten kovuldu.`);
     }
   };
 
@@ -315,10 +325,14 @@ export default function ChatPage() {
       body: JSON.stringify({ targetUsername: banTarget, duration: banDuration, reason: banReason, sessionId }),
     });
     setShowBanModal(false);
-    setBanReason("");
     if (!r.ok) {
       const d = await r.json() as { error?: string };
-      alert(d.error ?? "Bir hata oluştu.");
+      setBanReason("");
+      showToast(`❌ ${d.error ?? "Bir hata oluştu."}`);
+    } else {
+      const durLabel: Record<string, string> = { "5min": "5 dk", "30min": "30 dk", "1hour": "1 saat", "24hours": "24 saat", "48hours": "48 saat", permanent: "süresiz" };
+      showToast(`✅ "${banTarget}" banlandı (${durLabel[banDuration] ?? banDuration})${banReason ? ` — ${banReason}` : ""}`);
+      setBanReason("");
     }
   };
 
@@ -425,7 +439,8 @@ export default function ChatPage() {
             sessionStorage.removeItem(USERNAME_KEY);
             setSessionId("");
             setUsername("");
-            alert("Sohbetten kovuldunuz.");
+            setIsLoggedInView(false);
+            setKickedNotice(true);
           }
         } else if (payload.type === "banned") {
           const bData = payload.data as { username: string; reason?: string | null; expiresAt?: string | null };
@@ -434,11 +449,8 @@ export default function ChatPage() {
             sessionStorage.removeItem(USERNAME_KEY);
             setSessionId("");
             setUsername("");
-            const r = bData.reason ? `\nSebep: ${bData.reason}` : "";
-            const e = bData.expiresAt
-              ? `\nBitiş: ${new Date(bData.expiresAt).toLocaleString("tr-TR")}`
-              : "\nSüresiz ban";
-            alert(`Banlandınız.${r}${e}`);
+            setIsLoggedInView(false);
+            setBannedNotice({ reason: bData.reason, expiresAt: bData.expiresAt });
           }
         }
       } catch {}
@@ -471,21 +483,9 @@ export default function ChatPage() {
     }
   }, []);
 
-  // Leave on unload — ONLY on genuine tab/browser close (NOT pagehide — that fires on refresh/back too)
-  useEffect(() => {
-    const sendLeave = () => {
-      if (sessionId) {
-        const blob = new Blob([JSON.stringify({ sessionId })], { type: "application/json" });
-        navigator.sendBeacon("/api/users/leave", blob);
-      }
-    };
-    window.addEventListener("beforeunload", sendLeave);
-    return () => {
-      window.removeEventListener("beforeunload", sendLeave);
-    };
-  }, [sessionId]);
-
-  // Re-join immediately on mount if we have a stored session (covers refresh / back-button re-entry)
+  // Re-join on mount — covers refresh / back-button re-entry.
+  // No unload listener: heartbeat timeout (25 s) handles stale cleanup.
+  // beforeunload/pagehide both fire on refresh → caused session deletion race.
   useEffect(() => {
     const { sessionId: sid, username: uname } = getStoredSession();
     if (!sid || !uname) return;
@@ -493,6 +493,16 @@ export default function ChatPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: uname, sessionId: sid }),
+    }).then(async (r) => {
+      if (r.status === 403) {
+        const d = await r.json() as { error?: string; reason?: string | null; expiresAt?: string | null };
+        sessionStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(USERNAME_KEY);
+        setSessionId("");
+        setUsername("");
+        setIsLoggedInView(false);
+        setBannedNotice({ reason: d.reason ?? null, expiresAt: d.expiresAt ?? null });
+      }
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -598,6 +608,19 @@ export default function ChatPage() {
   const filteredUsers = baseUsers.filter((u) =>
     u.username.toLowerCase().includes(userSearch.toLowerCase())
   );
+
+  // Sort: administrator → moderator → VIP → regular (alphabetical within each group)
+  const sortedUsers = [...filteredUsers].sort((a, b) => {
+    const aRole = (a as User).role ?? profileVisuals[a.username]?.role ?? "user";
+    const bRole = (b as User).role ?? profileVisuals[b.username]?.role ?? "user";
+    const aVip = profileVisuals[a.username]?.isVip ?? false;
+    const bVip = profileVisuals[b.username]?.isVip ?? false;
+    const rankOf = (role: string, vip: boolean) =>
+      role === "administrator" ? 0 : role === "moderator" ? 1 : vip ? 2 : 3;
+    const diff = rankOf(aRole, aVip) - rankOf(bRole, bVip);
+    if (diff !== 0) return diff;
+    return a.username.localeCompare(b.username, "tr", { sensitivity: "base" });
+  });
 
   // Handler: show user popup from any click (user list or message)
   const handleOpenUserMenu = (e: React.MouseEvent, uname: string) => {
@@ -1233,7 +1256,7 @@ export default function ChatPage() {
 
             <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px 2px" }}>
               {isLoggedInView
-                ? filteredUsers.map((user) => {
+                ? sortedUsers.map((user) => {
                     const isOwn = user.username === username;
                     return (
                       <div
@@ -1377,6 +1400,66 @@ export default function ChatPage() {
 
       {/* Admin panel modal */}
       {showAdmin && <AdminModal onClose={() => setShowAdmin(false)} />}
+
+      {/* Mod action toast */}
+      {modToast && (
+        <div style={{
+          position: "fixed", bottom: "80px", left: "50%", transform: "translateX(-50%)",
+          zIndex: 9000, background: modToast.startsWith("✅") ? "#1b5e20" : "#b71c1c",
+          color: "white", borderRadius: "8px", padding: "10px 20px",
+          fontSize: "14px", fontWeight: 600, boxShadow: "0 4px 20px rgba(0,0,0,0.3)",
+          maxWidth: "90vw", textAlign: "center", pointerEvents: "none",
+        }}>
+          {modToast}
+        </div>
+      )}
+
+      {/* Kicked notice */}
+      {kickedNotice && (
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 8000, background: "rgba(0,0,0,0.7)" }} />
+          <div style={{ position: "fixed", inset: 0, zIndex: 8001, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+            <div style={{ background: "white", borderRadius: "12px", padding: "32px 28px", maxWidth: "380px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.4)" }}>
+              <div style={{ fontSize: "52px", marginBottom: "12px" }}>🚪</div>
+              <h2 style={{ margin: "0 0 10px", color: "#e67e00", fontSize: "20px" }}>Sohbetten Kovuldunuz</h2>
+              <p style={{ color: "#555", fontSize: "14px", margin: "0 0 24px" }}>
+                Bir moderatör veya yönetici tarafından sohbetten çıkarıldınız.
+              </p>
+              <button
+                onClick={() => { setKickedNotice(false); setShowLogin(true); }}
+                style={{ background: "#e67e00", color: "white", border: "none", borderRadius: "8px", padding: "11px 28px", fontSize: "15px", fontWeight: 700, cursor: "pointer" }}
+              >Yeniden Gir</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Banned notice */}
+      {bannedNotice && (
+        <>
+          <div style={{ position: "fixed", inset: 0, zIndex: 8000, background: "rgba(0,0,0,0.75)" }} />
+          <div style={{ position: "fixed", inset: 0, zIndex: 8001, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+            <div style={{ background: "white", borderRadius: "12px", padding: "32px 28px", maxWidth: "400px", width: "100%", textAlign: "center", boxShadow: "0 8px 40px rgba(0,0,0,0.4)" }}>
+              <div style={{ fontSize: "52px", marginBottom: "12px" }}>🚫</div>
+              <h2 style={{ margin: "0 0 10px", color: "#d32f2f", fontSize: "20px" }}>Banlandınız</h2>
+              {bannedNotice.reason && (
+                <p style={{ color: "#555", fontSize: "14px", margin: "0 0 8px" }}>
+                  <strong>Sebep:</strong> {bannedNotice.reason}
+                </p>
+              )}
+              <p style={{ color: bannedNotice.expiresAt ? "#c62828" : "#555", fontSize: "14px", margin: "0 0 24px", fontWeight: bannedNotice.expiresAt ? 600 : 400 }}>
+                {bannedNotice.expiresAt
+                  ? `Ban bitiş: ${new Date(bannedNotice.expiresAt).toLocaleString("tr-TR")}`
+                  : "Bu ban süresizdir."}
+              </p>
+              <button
+                onClick={() => setBannedNotice(null)}
+                style={{ background: "#757575", color: "white", border: "none", borderRadius: "8px", padding: "11px 28px", fontSize: "15px", cursor: "pointer" }}
+              >Kapat</button>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Ban modal */}
       {showBanModal && (
