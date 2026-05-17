@@ -1,9 +1,9 @@
 import { Router, type Request } from "express";
-import { db, usersTable, chatProfilesTable, onlineUsersTable, bansTable } from "@workspace/db";
+import { db, usersTable, chatProfilesTable, onlineUsersTable, bansTable, messagesTable } from "@workspace/db";
 import { JoinChatBody, LeaveChatBody } from "@workspace/api-zod";
 import { broadcastMessage } from "../lib/websocket";
 import { v4 as uuidv4 } from "uuid";
-import { eq, and, isNotNull, or, gt, isNull } from "drizzle-orm";
+import { eq, and, isNotNull, or, gt, isNull, inArray } from "drizzle-orm";
 
 const router = Router();
 
@@ -45,6 +45,26 @@ export async function broadcastUsersWithRoles() {
   });
 }
 
+// Insert a system message and broadcast it via WS
+async function broadcastSystemMessage(text: string) {
+  const [msg] = await db
+    .insert(messagesTable)
+    .values({ username: "system", text, room: "sohbet" })
+    .returning();
+  if (msg) {
+    broadcastMessage({
+      type: "message",
+      data: {
+        id: msg.id,
+        username: msg.username,
+        text: msg.text,
+        room: msg.room,
+        createdAt: msg.createdAt.toISOString(),
+      },
+    });
+  }
+}
+
 // Cleanup stale sessions every 15s (removes sessions not seen in 25s)
 setInterval(async () => {
   const cutoff = Date.now() - 25_000;
@@ -53,11 +73,25 @@ setInterval(async () => {
     if (ts < cutoff) staleIds.push(id);
   }
   if (staleIds.length === 0) return;
+
+  // Fetch usernames before deleting so we can send leave messages
+  const staleRows = staleIds.length > 0
+    ? await db
+        .select({ id: onlineUsersTable.id, username: onlineUsersTable.username })
+        .from(onlineUsersTable)
+        .where(inArray(onlineUsersTable.id, staleIds))
+    : [];
+
   for (const id of staleIds) {
     await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, id));
     lastSeen.delete(id);
   }
   await broadcastUsersWithRoles();
+
+  // Broadcast leave message for each stale user
+  for (const row of staleRows) {
+    await broadcastSystemMessage(`__leave__ ${row.username}`);
+  }
 }, 15_000);
 
 type SessionUser = { dbUserId: number; accountId: string };
@@ -147,11 +181,20 @@ router.post("/users/join", async (req, res) => {
     await db.update(usersTable).set({ username }).where(eq(usersTable.accountId, sessionUser.accountId));
   }
 
+  // ── Detect truly new join (not a heartbeat-alive session refresh) ──
+  const isNewJoin = !lastSeen.has(sessionId);
+
   // ── Insert online user with IP ─────────────────────────────────
   await db.insert(onlineUsersTable).values({ id: sessionId, username, ip: clientIp }).onConflictDoNothing();
   lastSeen.set(sessionId, Date.now());
 
   await broadcastUsersWithRoles();
+
+  // Send join system message only for truly new entries
+  if (isNewJoin) {
+    await broadcastSystemMessage(`__join__ ${username}`);
+  }
+
   res.json({ sessionId, username });
 });
 
@@ -184,9 +227,20 @@ router.post("/users/leave", async (req, res) => {
   if (!parsed.success) { res.status(400).json({ error: "Invalid input" }); return; }
 
   const { sessionId } = parsed.data;
+
+  // Fetch username before deleting for the leave message
+  const existingUser = await db.query.onlineUsersTable.findFirst({
+    where: (t, { eq }) => eq(t.id, sessionId),
+  });
+
   lastSeen.delete(sessionId);
   await db.delete(onlineUsersTable).where(eq(onlineUsersTable.id, sessionId));
   await broadcastUsersWithRoles();
+
+  if (existingUser) {
+    await broadcastSystemMessage(`__leave__ ${existingUser.username}`);
+  }
+
   res.json({ success: true });
 });
 
