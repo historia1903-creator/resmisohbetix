@@ -147,22 +147,11 @@ function JoinLeaveMsg({ action, uname, time, onClickUser }: { action: "join" | "
 function WelcomeInline() {
   return (
     <div style={{ padding: "8px 8px 4px" }}>
-      <div style={{ display: "flex", gap: "6px", marginBottom: "4px" }}>
-        <span style={{ fontSize: "26px" }}>🇹🇷</span>
-        <span style={{ fontSize: "26px" }}>🇹🇷</span>
-        <span style={{ fontSize: "26px" }}>🇹🇷</span>
+      <div className="admin-notice">
+        <p style={{ margin: "0 0 3px", fontWeight: 800, fontSize: "13px" }}>Dilek Ve Şikayetler İçin..!</p>
+        <p style={{ margin: "0 0 3px", fontSize: "12px", fontWeight: 600 }}>Bekir · Tek Tabanca · Burak - Kelebek</p>
+        <p style={{ margin: 0, fontSize: "12px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
       </div>
-      <p style={{ fontWeight: 700, fontStyle: "italic", color: "#5b3a8a", fontFamily: "serif", fontSize: "13px", margin: "2px 0" }}>
-        .Bīsmīllāhīrraḥmāṇīrraḥīm.
-      </p>
-      <div style={{ display: "flex", gap: "6px", margin: "4px 0 8px" }}>
-        <span style={{ fontSize: "26px" }}>🇹🇷</span>
-        <span style={{ fontSize: "26px" }}>🇹🇷</span>
-        <span style={{ fontSize: "26px" }}>🇹🇷</span>
-      </div>
-      <p style={{ fontWeight: 700, fontSize: "13px", color: "#111", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
-      <a href="https://sohbetix.com/" target="_blank" rel="noreferrer" style={{ color: "#0066cc", fontSize: "13px", display: "block", marginBottom: "6px" }}>https://sohbetix.com/</a>
-      <p className="neon-complaint">⚠️ Dilek ve Şikayetleriniz için Yönetici kullanıcısı ile iletişime geçin</p>
     </div>
   );
 }
@@ -252,6 +241,7 @@ export default function ChatPage() {
   const usernameRef = useRef<string>("");
   const onlineUsersRef = useRef<User[]>([]);
   const musicRef = useRef<HTMLAudioElement | null>(null);
+  const musicReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastMarkedRef = useRef<Record<string, number>>({});
   const queryClient = useQueryClient();
 
@@ -611,10 +601,13 @@ export default function ChatPage() {
     }).catch(() => {});
   }, [messages, activeRoom, isLoggedIn, username, sessionId]);
 
-  // Music player control — Turkish pop radio via server proxy (no CORS)
+  // Music player with auto-reconnect — restarts stream if it cuts out
   useEffect(() => {
-    if (musicPlaying) {
-      // Always recreate to reset any error state; never preload
+    let stopped = false;
+
+    function startStream() {
+      if (stopped) return;
+      if (musicReconnectRef.current) clearTimeout(musicReconnectRef.current);
       if (musicRef.current) { musicRef.current.pause(); musicRef.current.src = ""; }
       const audio = new Audio();
       audio.preload = "none";
@@ -622,15 +615,42 @@ export default function ChatPage() {
       audio.volume = 0.7;
       musicRef.current = audio;
       setMusicError(false);
-      audio.play().catch(() => { setMusicError(true); setMusicPlaying(false); });
+
+      const scheduleReconnect = (delay = 2500) => {
+        if (stopped) return;
+        musicReconnectRef.current = setTimeout(startStream, delay);
+      };
+
+      audio.addEventListener("ended", () => scheduleReconnect(1000));
+      audio.addEventListener("stalled", () => scheduleReconnect(4000));
+      audio.addEventListener("error", () => {
+        if (stopped) return;
+        setMusicError(true);
+        scheduleReconnect(3500);
+      });
+
+      audio.play().catch(() => {
+        if (!stopped) { setMusicError(true); setMusicPlaying(false); }
+      });
+    }
+
+    if (musicPlaying) {
+      startStream();
     } else {
+      if (musicReconnectRef.current) clearTimeout(musicReconnectRef.current);
       if (musicRef.current) { musicRef.current.pause(); musicRef.current.src = ""; }
     }
+
+    return () => {
+      stopped = true;
+      if (musicReconnectRef.current) clearTimeout(musicReconnectRef.current);
+    };
   }, [musicPlaying]);
 
   // Cleanup audio on unmount
   useEffect(() => {
     return () => {
+      if (musicReconnectRef.current) clearTimeout(musicReconnectRef.current);
       if (musicRef.current) { musicRef.current.pause(); musicRef.current = null; }
     };
   }, []);
@@ -859,11 +879,6 @@ export default function ChatPage() {
         <span style={{ fontWeight: 700, fontSize: "20px", letterSpacing: "0.5px" }}>Sohbetix</span>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          {/* Dinle */}
-          <button style={{ background: "none", border: "none", color: "white", fontSize: "14px", cursor: "pointer", display: "flex", alignItems: "center", gap: "3px" }}>
-            <span style={{ fontSize: "11px" }}>▶</span> Dinle
-          </button>
-
           {/* Hamburger */}
           <button
             onClick={() => setMenuOpen(true)}
@@ -1440,23 +1455,12 @@ export default function ChatPage() {
             <>
               <div style={{ flex: 1, minHeight: 0, overflow: "hidden", padding: "8px 8px 0" }}>
                 <div className="welcome-card-full">
-                  <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginBottom: "4px" }}>
-                    <span style={{ fontSize: "28px" }}>🇹🇷</span>
-                    <span style={{ fontSize: "28px" }}>🇹🇷</span>
-                    <span style={{ fontSize: "28px" }}>🇹🇷</span>
+                  <div className="admin-notice" style={{ marginBottom: "14px" }}>
+                    <p style={{ margin: "0 0 3px", fontWeight: 800, fontSize: "14px" }}>Dilek Ve Şikayetler İçin..!</p>
+                    <p style={{ margin: "0 0 3px", fontSize: "13px", fontWeight: 600 }}>Bekir · Tek Tabanca · Burak - Kelebek</p>
+                    <p style={{ margin: 0, fontSize: "13px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
                   </div>
-                  <p style={{ textAlign: "center", fontSize: "13px", fontWeight: 700, color: "#5b3a8a", fontFamily: "serif", margin: "4px 0" }}>
-                    .Bīsmīllāhīrraḥmāṇīrraḥīm.
-                  </p>
-                  <div style={{ display: "flex", justifyContent: "center", gap: "8px", margin: "4px 0 10px" }}>
-                    <span style={{ fontSize: "28px" }}>🇹🇷</span>
-                    <span style={{ fontSize: "28px" }}>🇹🇷</span>
-                    <span style={{ fontSize: "28px" }}>🇹🇷</span>
-                  </div>
-                  <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: "0 0 2px" }}>GOOGLE: SOHBETİX</p>
-                  <a href="https://sohbetix.com/" target="_blank" rel="noreferrer" style={{ color: "#0066cc", fontSize: "13px", display: "block", margin: "0 0 8px" }}>https://sohbetix.com/</a>
-                  <p className="neon-complaint">⚠️ Dilek ve Şikayetleriniz için Yönetici kullanıcısı ile iletişime geçin</p>
-                  <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px", marginTop: "8px" }}>
+                  <p style={{ color: "#cc0000", fontWeight: 700, fontSize: "13px", margin: 0 }}>
                     Giriş yasaktır Siz chata giriş<br />yapmak zorundasınız
                   </p>
                 </div>

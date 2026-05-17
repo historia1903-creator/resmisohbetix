@@ -79,18 +79,14 @@
   background: linear-gradient(to right, #b8aaee 0%, #ccc8f0 50%, #d4c8e0 100%);
 }
 
-/* ── Neon complaint text animation ── */
-@keyframes neonPulse {
-  0%, 100% { text-shadow: 0 0 4px #ff0080, 0 0 8px #ff0080, 0 0 16px #ff0080; opacity: 1; }
-  50% { text-shadow: 0 0 2px #ff00cc, 0 0 6px #ff00cc; opacity: 0.75; }
-}
-.neon-complaint {
-  font-size: 11px;
-  font-weight: 700;
-  color: #ff0080;
-  margin: 6px 0 0;
-  animation: neonPulse 2s ease-in-out infinite;
-  letter-spacing: 0.2px;
+/* ── Admin notice block ── */
+.admin-notice {
+  background: rgba(30, 10, 60, 0.82);
+  border-left: 3px solid #c9a227;
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: #f5e6b2;
+  line-height: 1.5;
 }
 
 /* ── @mention glow on user list nick ── */
