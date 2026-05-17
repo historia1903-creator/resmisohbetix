@@ -599,45 +599,30 @@ export default function ChatPage() {
     return () => clearInterval(id);
   }, [sessionId, username]);
 
-  // Watchdog: if user is not visible in the online list for 20s, auto-logout
-  // This handles "0 online" broken-connection scenarios on mobile
+  // Watchdog: fires every time onlineUsers updates — if user is missing, start an 8s
+  // countdown. If they reappear before 8s (reconnect/rejoin), timer is cancelled.
+  // 8s is enough for WS auto-reconnect (3s) + rejoin + broadcast cycle.
   useEffect(() => {
     if (!isLoggedIn) return;
-    let missingStart: number | null = null;
+    const uname = usernameRef.current;
+    if (!uname) return;
+    const inList = (onlineUsers as User[]).some((u) => u.username === uname);
+    if (inList) return; // user is visible — nothing to do
 
-    const check = () => {
-      const uname = usernameRef.current;
-      if (!uname) { missingStart = null; return; }
-      const inList = onlineUsersRef.current.some((u) => u.username === uname);
-      if (inList) {
-        missingStart = null;
-      } else {
-        if (missingStart === null) {
-          missingStart = Date.now();
-        } else if (Date.now() - missingStart > 20_000) {
-          missingStart = null;
-          sessionStorage.removeItem(SESSION_KEY);
-          sessionStorage.removeItem(USERNAME_KEY);
-          setSessionId("");
-          setUsername("");
-          setIsLoggedInView(false);
-        }
+    // User not in list; give 8s for reconnect/rejoin before logging out
+    const timer = setTimeout(() => {
+      if (!onlineUsersRef.current.some((u) => u.username === usernameRef.current)) {
+        sessionStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(USERNAME_KEY);
+        setSessionId("");
+        setUsername("");
+        setIsLoggedInView(false);
       }
-    };
+    }, 8000);
 
-    // Start checking after a 5s grace period (allow rejoin/WS to complete first)
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-    const grace = setTimeout(() => {
-      check();
-      intervalId = setInterval(check, 3000);
-    }, 5000);
-
-    return () => {
-      clearTimeout(grace);
-      if (intervalId) clearInterval(intervalId);
-    };
+    return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoggedIn]);
+  }, [onlineUsers, isLoggedIn]);
 
   // Google OAuth callback detection
   useEffect(() => {
