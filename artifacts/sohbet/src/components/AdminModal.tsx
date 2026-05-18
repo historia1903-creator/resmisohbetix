@@ -60,6 +60,7 @@ export default function AdminModal({ onClose }: Props) {
   const [goldRequests, setGoldRequests] = useState<GoldRequest[]>([]);
   const [goldLoading, setGoldLoading] = useState(false);
   const [goldFilter, setGoldFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
+  const [pendingGoldCount, setPendingGoldCount] = useState(0);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [actionLoading, setActionLoading] = useState<number | null>(null);
@@ -92,9 +93,14 @@ export default function AdminModal({ onClose }: Props) {
   useEffect(() => {
     if (phase !== "panel" || !token) return undefined;
     void loadUsers(token);
+    // Pre-load pending gold request count for badge
+    fetch(`${BASE}api/admin/gold-requests?token=${token}&status=pending`)
+      .then((r) => r.json())
+      .then((d: { requests: GoldRequest[] }) => setPendingGoldCount(d.requests?.length ?? 0))
+      .catch(() => {});
     const interval = setInterval(() => void loadUsers(token, nickFilter), 120_000);
     return () => clearInterval(interval);
-  }, [phase, token, loadUsers, nickFilter]);
+  }, [phase, token, loadUsers, nickFilter, BASE]);
 
   const loadBans = useCallback(async (tk: string) => {
     setBansLoading(true);
@@ -208,13 +214,13 @@ export default function AdminModal({ onClose }: Props) {
       <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "28px 20px" }}>
         <h1 style={{ fontSize: "28px", fontWeight: 400, color: "#e67e00", margin: "0 0 16px" }}>Control panel</h1>
 
-        <div style={{ display: "flex", gap: "0", marginBottom: "24px", borderBottom: "2px solid #ddd" }}>
+        <div style={{ display: "flex", gap: "0", marginBottom: "24px", borderBottom: "2px solid #ddd", overflowX: "auto" }}>
           <button style={tabStyle("users")} onClick={() => setActiveTab("users")}>👤 Kullanıcılar</button>
           <button style={tabStyle("bans")} onClick={() => setActiveTab("bans")}>🚫 Banlar</button>
-          <button style={tabStyle("gold")} onClick={() => setActiveTab("gold")}>
+          <button style={tabStyle("gold")} onClick={() => { setActiveTab("gold"); setPendingGoldCount(0); }}>
             💰 Yatırımlar
-            {activeTab !== "gold" && goldRequests.filter(r => r.status === "pending").length > 0 && (
-              <span style={{ marginLeft: "6px", background: "#d32f2f", color: "white", borderRadius: "10px", padding: "1px 7px", fontSize: "11px", fontWeight: 700 }}>{goldRequests.filter(r => r.status === "pending").length}</span>
+            {activeTab !== "gold" && pendingGoldCount > 0 && (
+              <span style={{ marginLeft: "6px", background: "#d32f2f", color: "white", borderRadius: "10px", padding: "1px 7px", fontSize: "11px", fontWeight: 700 }}>{pendingGoldCount}</span>
             )}
           </button>
         </div>

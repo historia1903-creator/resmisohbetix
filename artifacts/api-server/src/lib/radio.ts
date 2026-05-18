@@ -1,11 +1,5 @@
 import { logger } from "./logger";
 
-const FALLBACK_URLS = [
-  "https://listen.powerapp.com.tr/powert%C3%BCrk/mp3-128/icecast.audio",
-  "https://playerservices.streamtheworld.com/api/livestream-redirect/KRALFM_SC",
-  "https://cast2.radyolar.com.tr:8900/kralfmpop",
-];
-
 function sleep(ms: number) {
   return new Promise<void>((r) => setTimeout(r, ms));
 }
@@ -15,30 +9,41 @@ export interface Sink {
   destroyed: boolean;
 }
 
-/**
- * RadioRelay — self-starting singleton.
- *
- * Starts the upstream connection in its constructor so audio is READY before
- * the first HTTP subscriber arrives.  The browser's <audio> element issues
- * short-lived "probe" requests before the real stream request; if the relay
- * stopped on every disconnect, those probes would kill the upstream and force
- * a slow 3-8 s reconnect.  By never stopping, audio flows instantly.
- */
+// ── Station catalogue ────────────────────────────────────────────────────────
+export interface StationInfo {
+  key: string;
+  name: string;
+  genre: string;
+  flag: string;
+}
+
+const STATION_CATALOGUE: Record<string, StationInfo & { urls: string[] }> = {
+  kralfm:       { key: "kralfm",       name: "Kral FM",        genre: "Türkçe Pop",   flag: "🇹🇷", urls: ["https://playerservices.streamtheworld.com/api/livestream-redirect/KRALFM_SC", "https://cast2.radyolar.com.tr:8900/kralfm"] },
+  powerturk:    { key: "powerturk",    name: "Power Türk",     genre: "Pop / Dans",   flag: "🇹🇷", urls: ["https://listen.powerapp.com.tr/powert%C3%BCrk/mp3-128/icecast.audio", "https://playerservices.streamtheworld.com/api/livestream-redirect/POWERTURK_SC"] },
+  superfm:      { key: "superfm",      name: "Süper FM",       genre: "Pop Mix",      flag: "🇹🇷", urls: ["https://playerservices.streamtheworld.com/api/livestream-redirect/SUPERFM_SC", "https://cast2.radyolar.com.tr:8900/superfm"] },
+  radyod:       { key: "radyod",       name: "Radyo D",        genre: "Hit Müzik",    flag: "🇹🇷", urls: ["https://playerservices.streamtheworld.com/api/livestream-redirect/RADYOD_SC", "https://radyod.radyolar.com.tr/radyod"] },
+  ntv:          { key: "ntv",          name: "NTV Radyo",      genre: "Mix",          flag: "🇹🇷", urls: ["https://playerservices.streamtheworld.com/api/livestream-redirect/NTVRADYO_SC"] },
+  radyoeksen:   { key: "radyoeksen",   name: "Radyo Eksen",    genre: "Alternatif",   flag: "🇹🇷", urls: ["https://radyoeksen.radyolar.com.tr/radyoeksen", "https://cast2.radyolar.com.tr:8900/radyoeksen"] },
+  bbcradio1:    { key: "bbcradio1",    name: "BBC Radio 1",    genre: "Pop / Hits",   flag: "🇬🇧", urls: ["https://stream.live.vc.bbcmedia.co.uk/bbc_radio_one"] },
+  radioparadise:{ key: "radioparadise",name: "Radio Paradise", genre: "Mix",          flag: "🌍", urls: ["https://stream.radioparadise.com/mp3-192", "https://stream.radioparadise.com/mp3-128"] },
+  jazzfm:       { key: "jazzfm",       name: "Jazz FM",        genre: "Jazz",         flag: "🌍", urls: ["https://edge-bauerse03.sharp-stream.com/jazzfmuk_mp3_128"] },
+  classicfm:    { key: "classicfm",    name: "Classic FM",     genre: "Klasik",       flag: "🌍", urls: ["https://media-ice.musicradio.com/ClassicFMMP3"] },
+};
+
+export function getStationList(): StationInfo[] {
+  return Object.values(STATION_CATALOGUE).map(({ key, name, genre, flag }) => ({ key, name, genre, flag }));
+}
+
+// ── Per-station relay ────────────────────────────────────────────────────────
 class RadioRelay {
   private sinks = new Set<Sink>();
 
-  constructor() {
-    void this.run(); // warm up immediately on module load
+  constructor(private readonly urls: string[]) {
+    void this.run();
   }
 
-  subscribe(sink: Sink) {
-    this.sinks.add(sink);
-  }
-
-  unsubscribe(sink: Sink) {
-    this.sinks.delete(sink);
-    // Intentionally keep running — upstream stays connected for next subscriber
-  }
+  subscribe(sink: Sink) { this.sinks.add(sink); }
+  unsubscribe(sink: Sink) { this.sinks.delete(sink); }
 
   private broadcast(chunk: Buffer) {
     for (const s of [...this.sinks]) {
@@ -48,15 +53,11 @@ class RadioRelay {
   }
 
   private async run() {
-    for (;;) {
-      await this.stream();
-      await sleep(800);
-    }
+    for (;;) { await this.stream(); await sleep(800); }
   }
 
   private async stream(): Promise<void> {
-    const candidates = await this.getCandidates();
-    for (const url of candidates) {
+    for (const url of this.urls) {
       try {
         const ctrl = new AbortController();
         const upstream = await fetch(url, {
@@ -76,31 +77,26 @@ class RadioRelay {
             if (done || !value) break;
             if (this.sinks.size > 0) this.broadcast(Buffer.from(value));
           }
-        } finally {
-          reader.releaseLock();
-          ctrl.abort();
-        }
+        } finally { reader.releaseLock(); ctrl.abort(); }
         logger.info({ url }, "[RadioRelay] upstream disconnected, reconnecting");
         return;
       } catch { continue; }
     }
-    logger.warn("[RadioRelay] all candidates failed, waiting 2s");
     await sleep(2000);
-  }
-
-  private async getCandidates(): Promise<string[]> {
-    try {
-      const res = await fetch(
-        "https://de1.api.radio-browser.info/json/stations/search?countrycode=TR&tag=pop&codec=MP3&limit=8&hidebroken=true&order=clickcount&reverse=true",
-        { headers: { "User-Agent": "Sohbetix/1.0" }, signal: AbortSignal.timeout(3000) }
-      );
-      if (res.ok) {
-        const stations = await res.json() as Array<{ url_resolved?: string }>;
-        return [...stations.map((s) => s.url_resolved ?? "").filter(Boolean), ...FALLBACK_URLS];
-      }
-    } catch { /* use fallbacks */ }
-    return FALLBACK_URLS;
   }
 }
 
-export const radioRelay = new RadioRelay();
+// ── Relay map — one relay instance per station, started lazily ───────────────
+const relayMap = new Map<string, RadioRelay>();
+
+export function getRelay(stationKey: string): RadioRelay | null {
+  const station = STATION_CATALOGUE[stationKey];
+  if (!station) return null;
+  if (!relayMap.has(stationKey)) {
+    relayMap.set(stationKey, new RadioRelay(station.urls));
+  }
+  return relayMap.get(stationKey)!;
+}
+
+// Warm up the default station immediately on module load
+void getRelay("kralfm");

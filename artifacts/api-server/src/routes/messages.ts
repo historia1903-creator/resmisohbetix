@@ -4,7 +4,7 @@ import { messagesTable, messageReadsTable, onlineUsersTable } from "@workspace/d
 import { eq, desc } from "drizzle-orm";
 import { SendMessageBody, GetMessagesQueryParams } from "@workspace/api-zod";
 import { broadcastMessage } from "../lib/websocket";
-import { radioRelay } from "../lib/radio";
+import { getRelay, getStationList } from "../lib/radio";
 
 const router = Router();
 
@@ -127,33 +127,17 @@ router.post("/messages/read", async (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// ── GET /api/radio/stations ── list working Turkish pop stream URLs ────────
-router.get("/radio/stations", async (_req: Request, res: Response) => {
-  const hardcoded = [
-    "https://playerservices.streamtheworld.com/api/livestream-redirect/KRALFM_SC",
-    "https://cast2.radyolar.com.tr:8900/kralfm",
-    "https://n3.radyolar.com/kralfm",
-    "https://listen.powerapp.com.tr/powertürk/mp3-128/icecast.audio",
-  ];
-  // Try Radio Browser for dynamic Turkish pop stations
-  try {
-    const rbRes = await fetch(
-      "https://de1.api.radio-browser.info/json/stations/search?countrycode=TR&tag=pop&limit=8&hidebroken=true&order=clickcount&reverse=true",
-      { headers: { "User-Agent": "Sohbetix/1.0" }, signal: AbortSignal.timeout(4000) }
-    );
-    if (rbRes.ok) {
-      const stations = await rbRes.json() as Array<{ url_resolved?: string }>;
-      const dynamic = stations.map((s) => s.url_resolved ?? "").filter(Boolean);
-      res.json({ stations: [...dynamic, ...hardcoded] });
-      return;
-    }
-  } catch { /* fallback */ }
-  res.json({ stations: hardcoded });
+// ── GET /api/radio/stations ── return curated station catalogue ───────────────
+router.get("/radio/stations", (_req: Request, res: Response) => {
+  res.json({ stations: getStationList() });
 });
 
-// ── GET /api/radio/stream ── persistent relay, no gaps when upstream drops ──
+// ── GET /api/radio/stream?station=KEY ── per-station persistent relay ────────
 router.get("/radio/stream", (req: Request, res: Response) => {
-  // Disable all timeouts — this is an indefinite streaming response
+  const stationKey = String(req.query["station"] ?? "kralfm");
+  const relay = getRelay(stationKey);
+  if (!relay) { res.status(404).end(); return; }
+
   req.socket.setTimeout(0);
   req.socket.setKeepAlive(true, 5000);
   res.socket?.setTimeout(0);
@@ -161,11 +145,11 @@ router.get("/radio/stream", (req: Request, res: Response) => {
   res.setHeader("Content-Type", "audio/mpeg");
   res.setHeader("Cache-Control", "no-cache, no-store");
   res.setHeader("Connection", "keep-alive");
-  res.setHeader("X-Accel-Buffering", "no"); // prevent reverse-proxy buffering
+  res.setHeader("X-Accel-Buffering", "no");
 
   const sink = res as unknown as import("../lib/radio").Sink;
-  radioRelay.subscribe(sink);
-  req.on("close", () => radioRelay.unsubscribe(sink));
+  relay.subscribe(sink);
+  req.on("close", () => relay.unsubscribe(sink));
 });
 
 export default router;

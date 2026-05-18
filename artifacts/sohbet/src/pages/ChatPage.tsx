@@ -211,6 +211,19 @@ const ddIconStyle: React.CSSProperties = {
   flexShrink: 0,
 };
 
+const STATION_LIST = [
+  { key: "kralfm",        name: "Kral FM",        genre: "Türkçe Pop",   flag: "🇹🇷" },
+  { key: "powerturk",     name: "Power Türk",     genre: "Pop / Dans",   flag: "🇹🇷" },
+  { key: "superfm",       name: "Süper FM",       genre: "Pop Mix",      flag: "🇹🇷" },
+  { key: "radyod",        name: "Radyo D",        genre: "Hit Müzik",    flag: "🇹🇷" },
+  { key: "ntv",           name: "NTV Radyo",      genre: "Mix",          flag: "🇹🇷" },
+  { key: "radyoeksen",    name: "Radyo Eksen",    genre: "Alternatif",   flag: "🇹🇷" },
+  { key: "bbcradio1",     name: "BBC Radio 1",    genre: "Pop / Hits",   flag: "🇬🇧" },
+  { key: "radioparadise", name: "Radio Paradise", genre: "Mix",          flag: "🌍" },
+  { key: "jazzfm",        name: "Jazz FM",        genre: "Jazz",         flag: "🌍" },
+  { key: "classicfm",     name: "Classic FM",     genre: "Klasik",       flag: "🌍" },
+];
+
 export default function ChatPage() {
   const [showLogin, setShowLogin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -249,6 +262,8 @@ export default function ChatPage() {
   const [readReceipts, setReadReceipts] = useState<Record<string, Record<string, number>>>({});
   const [musicPlaying, setMusicPlaying] = useState(false);
   const [musicError, setMusicError] = useState(false);
+  const [currentStation, setCurrentStation] = useState("kralfm");
+  const [showStationList, setShowStationList] = useState(false);
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
   const [showBlockList, setShowBlockList] = useState(false);
@@ -636,7 +651,7 @@ export default function ChatPage() {
       if (musicRef.current) { musicRef.current.pause(); musicRef.current.src = ""; }
       const audio = new Audio();
       audio.preload = "none";
-      audio.src = "/api/radio/stream";
+      audio.src = `/api/radio/stream?station=${currentStation}`;
       audio.volume = 0.7;
       musicRef.current = audio;
       setMusicError(false);
@@ -670,7 +685,7 @@ export default function ChatPage() {
       stopped = true;
       if (musicReconnectRef.current) clearTimeout(musicReconnectRef.current);
     };
-  }, [musicPlaying]);
+  }, [musicPlaying, currentStation]);
 
   // Cleanup audio on unmount
   useEffect(() => {
@@ -1528,7 +1543,7 @@ export default function ChatPage() {
             )}
 
             <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px 2px" }}>
-              {/* ── Sohbetix Müzik bot — fixed, only in main room ── */}
+              {/* ── Müzik Player — istasyon listeli ── */}
               {isLoggedInView && !activeDmTab && activeRoom === "sohbet" && (
                 <div
                   style={{
@@ -1539,37 +1554,70 @@ export default function ChatPage() {
                     borderRadius: "4px",
                   }}
                 >
+                  {/* Header row */}
                   <div style={{ display: "flex", alignItems: "center", gap: "3px", marginBottom: "4px" }}>
-                    <span style={{ fontSize: "14px", flexShrink: 0 }}>{musicPlaying ? "🎵" : "🎵"}</span>
-                    <span style={{ flex: 1, fontSize: "10px", fontWeight: 700, color: musicPlaying ? "#e67e00" : "#888", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      Sohbetix Müzik
+                    <span style={{ fontSize: "12px", flexShrink: 0 }}>🎵</span>
+                    <span style={{ flex: 1, fontSize: "9px", fontWeight: 700, color: musicPlaying ? "#e67e00" : "#aaa", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {STATION_LIST.find((s) => s.key === currentStation)?.name ?? "Müzik"}
                     </span>
                     {musicError && <span style={{ fontSize: "9px", color: "#e53935" }} title="Bağlantı hatası">⚠</span>}
                   </div>
-                  <div style={{ display: "flex", gap: "3px" }}>
+                  {/* Controls */}
+                  <div style={{ display: "flex", gap: "3px", marginBottom: showStationList ? "4px" : 0 }}>
                     <button
-                      onClick={(e) => { e.stopPropagation(); setMusicPlaying(true); }}
-                      disabled={musicPlaying}
-                      style={{
-                        flex: 1, border: "none", borderRadius: "3px", padding: "3px 0",
-                        fontSize: "9px", fontWeight: 700, cursor: musicPlaying ? "default" : "pointer",
-                        background: musicPlaying ? "#ccc" : "#43a047", color: "white",
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (musicPlaying) { setMusicPlaying(false); }
+                        else { setMusicError(false); setMusicPlaying(true); }
                       }}
+                      style={{ flex: 2, border: "none", borderRadius: "3px", padding: "3px 0", fontSize: "9px", fontWeight: 700, cursor: "pointer", background: musicPlaying ? "#e53935" : "#43a047", color: "white" }}
                     >
-                      Başlat
+                      {musicPlaying ? "⏹ Durdur" : "▶ Başlat"}
                     </button>
                     <button
-                      onClick={(e) => { e.stopPropagation(); setMusicPlaying(false); }}
-                      disabled={!musicPlaying}
-                      style={{
-                        flex: 1, border: "none", borderRadius: "3px", padding: "3px 0",
-                        fontSize: "9px", fontWeight: 700, cursor: !musicPlaying ? "default" : "pointer",
-                        background: !musicPlaying ? "#ccc" : "#e53935", color: "white",
-                      }}
+                      onClick={(e) => { e.stopPropagation(); setShowStationList((v) => !v); }}
+                      style={{ flex: 1, border: "none", borderRadius: "3px", padding: "3px 0", fontSize: "9px", fontWeight: 700, cursor: "pointer", background: showStationList ? "#1a73e8" : "#666", color: "white" }}
+                      title="İstasyon listesi"
                     >
-                      Durdur
+                      ☰
                     </button>
                   </div>
+                  {/* Station list dropdown */}
+                  {showStationList && (
+                    <div style={{ borderRadius: "4px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)" }}>
+                      {STATION_LIST.map((s) => (
+                        <div
+                          key={s.key}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const isNew = s.key !== currentStation;
+                            setCurrentStation(s.key);
+                            setShowStationList(false);
+                            if (!musicPlaying) {
+                              setMusicError(false);
+                              setMusicPlaying(true);
+                            } else if (isNew) {
+                              setMusicPlaying(false);
+                              setTimeout(() => { setMusicError(false); setMusicPlaying(true); }, 80);
+                            }
+                          }}
+                          style={{
+                            display: "flex", alignItems: "center", gap: "4px",
+                            padding: "5px 6px", cursor: "pointer",
+                            background: currentStation === s.key ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.07)",
+                            borderBottom: "1px solid rgba(0,0,0,0.06)",
+                          }}
+                        >
+                          <span style={{ fontSize: "11px", flexShrink: 0 }}>{s.flag}</span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: "9px", fontWeight: currentStation === s.key ? 700 : 500, color: currentStation === s.key ? "#ffcc00" : "rgba(255,255,255,0.85)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</div>
+                            <div style={{ fontSize: "8px", color: "rgba(255,255,255,0.45)" }}>{s.genre}</div>
+                          </div>
+                          {currentStation === s.key && <span style={{ fontSize: "8px", color: "#66bb6a" }}>●</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
               {isLoggedInView
