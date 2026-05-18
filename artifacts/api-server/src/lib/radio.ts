@@ -1,18 +1,5 @@
 import { logger } from "./logger";
 
-// Minimal silent MP3 frame: MPEG1, Layer 3, 128kbps, 44100Hz, Stereo
-// Frame size at 128kbps / 44100Hz (no padding) = floor(144 * 128000 / 44100) = 417 bytes
-function makeSilenceFrame(): Buffer {
-  const buf = Buffer.alloc(417, 0);
-  buf[0] = 0xff; // sync
-  buf[1] = 0xfb; // MPEG1, Layer III, no CRC
-  buf[2] = 0x90; // 128kbps, 44100Hz, no padding
-  buf[3] = 0x00; // stereo, no copyright, no emphasis
-  return buf;
-}
-
-const SILENCE = makeSilenceFrame();
-
 const FALLBACK_URLS = [
   "https://listen.powerapp.com.tr/powert%C3%BCrk/mp3-128/icecast.audio",
   "https://playerservices.streamtheworld.com/api/livestream-redirect/KRALFM_SC",
@@ -29,29 +16,28 @@ export interface Sink {
 }
 
 /**
- * RadioRelay maintains a single upstream connection and fans audio data out to
- * all subscribed HTTP response streams.
+ * RadioRelay — self-starting singleton.
  *
- * Key design: a `setInterval` heartbeat fires every 40 ms and sends a silent
- * MP3 frame whenever the relay is NOT actively streaming.  This keeps every
- * client's HTTP connection and browser audio-buffer alive during reconnects,
- * so playback never stalls regardless of how long the upstream takes.
+ * Starts the upstream connection in its constructor so audio is READY before
+ * the first HTTP subscriber arrives.  The browser's <audio> element issues
+ * short-lived "probe" requests before the real stream request; if the relay
+ * stopped on every disconnect, those probes would kill the upstream and force
+ * a slow 3-8 s reconnect.  By never stopping, audio flows instantly.
  */
 class RadioRelay {
   private sinks = new Set<Sink>();
-  private running = false;
-  private streaming = false; // true only while actively reading upstream data
+
+  constructor() {
+    void this.run(); // warm up immediately on module load
+  }
 
   subscribe(sink: Sink) {
     this.sinks.add(sink);
-    if (!this.running) {
-      this.running = true;
-      void this.run();
-    }
   }
 
   unsubscribe(sink: Sink) {
     this.sinks.delete(sink);
+    // Intentionally keep running — upstream stays connected for next subscriber
   }
 
   private broadcast(chunk: Buffer) {
@@ -62,27 +48,15 @@ class RadioRelay {
   }
 
   private async run() {
-    // Silence heartbeat runs CONCURRENTLY with reconnect attempts.
-    // Every 40 ms (25 fps) a silent frame is pushed when not streaming.
-    // This prevents the browser audio buffer from draining during reconnects.
-    const heartbeat = setInterval(() => {
-      if (!this.streaming && this.sinks.size > 0) {
-        this.broadcast(SILENCE);
-      }
-    }, 40);
-
-    while (this.sinks.size > 0) {
+    for (;;) {
       await this.stream();
+      await sleep(800);
     }
-
-    clearInterval(heartbeat);
-    this.running = false;
   }
 
   private async stream(): Promise<void> {
     const candidates = await this.getCandidates();
     for (const url of candidates) {
-      if (this.sinks.size === 0) return;
       try {
         const ctrl = new AbortController();
         const upstream = await fetch(url, {
@@ -96,15 +70,13 @@ class RadioRelay {
 
         logger.info({ url }, "[RadioRelay] upstream connected");
         const reader = upstream.body.getReader();
-        this.streaming = true;
         try {
-          while (this.sinks.size > 0) {
+          for (;;) {
             const { done, value } = await reader.read();
             if (done || !value) break;
-            this.broadcast(Buffer.from(value));
+            if (this.sinks.size > 0) this.broadcast(Buffer.from(value));
           }
         } finally {
-          this.streaming = false;
           reader.releaseLock();
           ctrl.abort();
         }

@@ -97,6 +97,22 @@ export const chatProfilesTable = pgTable("chat_profiles", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export const goldRequestsTable = pgTable("gold_requests", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  username: text("username").notNull(),
+  fullName: text("full_name").notNull(),
+  email: text("email").notNull(),
+  goldAmount: integer("gold_amount").notNull(),
+  tryAmount: integer("try_amount").notNull(),
+  iban: text("iban").notNull(),
+  dekontUrl: text("dekont_url"),
+  status: text("status").notNull().default("pending"),
+  rejectionReason: text("rejection_reason"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const messageReadsTable = pgTable("message_reads", {
   id: serial("id").primaryKey(),
   username: text("username").notNull(),
