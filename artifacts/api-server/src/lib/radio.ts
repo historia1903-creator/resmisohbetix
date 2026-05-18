@@ -30,13 +30,17 @@ export interface Sink {
 
 /**
  * RadioRelay maintains a single upstream connection and fans audio data out to
- * all subscribed HTTP response streams.  When the upstream drops the connection,
- * it sends silent MP3 frames while reconnecting so the browser's audio buffer
- * never empties and playback never cuts out.
+ * all subscribed HTTP response streams.
+ *
+ * Key design: a `setInterval` heartbeat fires every 40 ms and sends a silent
+ * MP3 frame whenever the relay is NOT actively streaming.  This keeps every
+ * client's HTTP connection and browser audio-buffer alive during reconnects,
+ * so playback never stalls regardless of how long the upstream takes.
  */
 class RadioRelay {
   private sinks = new Set<Sink>();
   private running = false;
+  private streaming = false; // true only while actively reading upstream data
 
   subscribe(sink: Sink) {
     this.sinks.add(sink);
@@ -58,15 +62,20 @@ class RadioRelay {
   }
 
   private async run() {
+    // Silence heartbeat runs CONCURRENTLY with reconnect attempts.
+    // Every 40 ms (25 fps) a silent frame is pushed when not streaming.
+    // This prevents the browser audio buffer from draining during reconnects.
+    const heartbeat = setInterval(() => {
+      if (!this.streaming && this.sinks.size > 0) {
+        this.broadcast(SILENCE);
+      }
+    }, 40);
+
     while (this.sinks.size > 0) {
       await this.stream();
-      if (this.sinks.size === 0) break;
-      // Fill the gap with silent frames while we reconnect (~1 second)
-      for (let i = 0; i < 25 && this.sinks.size > 0; i++) {
-        this.broadcast(SILENCE);
-        await sleep(40);
-      }
     }
+
+    clearInterval(heartbeat);
     this.running = false;
   }
 
@@ -83,11 +92,11 @@ class RadioRelay {
         });
         if (!upstream.ok || !upstream.body) continue;
         const ct = upstream.headers.get("content-type") ?? "";
-        // Skip HLS playlists — browser can't decode m3u8 without HLS.js
         if (ct.includes("mpegurl") || ct.includes("x-pls") || ct.includes("x-scpls")) continue;
 
         logger.info({ url }, "[RadioRelay] upstream connected");
         const reader = upstream.body.getReader();
+        this.streaming = true;
         try {
           while (this.sinks.size > 0) {
             const { done, value } = await reader.read();
@@ -95,6 +104,7 @@ class RadioRelay {
             this.broadcast(Buffer.from(value));
           }
         } finally {
+          this.streaming = false;
           reader.releaseLock();
           ctrl.abort();
         }
@@ -102,7 +112,7 @@ class RadioRelay {
         return;
       } catch { continue; }
     }
-    logger.warn("[RadioRelay] all candidates failed, retrying in 2s");
+    logger.warn("[RadioRelay] all candidates failed, waiting 2s");
     await sleep(2000);
   }
 
