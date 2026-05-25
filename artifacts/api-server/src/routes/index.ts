@@ -13,6 +13,7 @@ import membersRouter from "./members";
 import adminRouter from "./admin";
 import moderationRouter from "./moderation";
 import youtubeRouter from "./youtube";
+import voiceRoomsRouter from "./voiceRooms";
 
 const router: IRouter = Router();
 
@@ -30,5 +31,6 @@ router.use(membersRouter);
 router.use(adminRouter);
 router.use(moderationRouter);
 router.use(youtubeRouter);
+router.use(voiceRoomsRouter);
 
 export default router;

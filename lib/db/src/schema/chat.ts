@@ -113,6 +113,33 @@ export const goldRequestsTable = pgTable("gold_requests", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const voiceRoomsTable = pgTable("voice_rooms", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").notNull(),           // 'voice' | 'video'
+  isVip: integer("is_vip").notNull().default(0),
+  isCustom: integer("is_custom").notNull().default(0),
+  slotIndex: integer("slot_index").notNull().default(0),
+  name: text("name").notNull(),
+  capacity: integer("capacity").notNull().default(10),
+  passwordHash: text("password_hash"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const voiceRoomMembersTable = pgTable("voice_room_members", {
+  id: serial("id").primaryKey(),
+  roomId: integer("room_id").notNull().references(() => voiceRoomsTable.id, { onDelete: "cascade" }),
+  username: text("username").notNull(),
+  micMuted: integer("mic_muted").notNull().default(0),
+  camMuted: integer("cam_muted").notNull().default(0),
+  joinedAt: timestamp("joined_at").notNull().defaultNow(),
+}, (t) => [
+  unique("voice_room_members_room_user").on(t.roomId, t.username),
+]);
+
+export type VoiceRoom = typeof voiceRoomsTable.$inferSelect;
+export type VoiceRoomMember = typeof voiceRoomMembersTable.$inferSelect;
+
 export const messageReadsTable = pgTable("message_reads", {
   id: serial("id").primaryKey(),
   username: text("username").notNull(),

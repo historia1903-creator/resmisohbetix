@@ -11,6 +11,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import { MembersModal } from "@/components/MembersModal";
 import { YouTubePanel, type YtItem } from "@/components/YouTubePanel";
+import { RoomsPanel } from "@/components/rooms/RoomsPanel";
+import { RoomView } from "@/components/rooms/RoomView";
+import type { RoomMember } from "@/components/rooms/types";
 import AdminModal from "@/components/AdminModal";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
@@ -289,6 +292,72 @@ export default function ChatPage() {
   const [showMembers, setShowMembers] = useState(false);
   const [showYoutube, setShowYoutube] = useState(false);
   const [currentYtVideo, setCurrentYtVideo] = useState<YtItem | null>(null);
+  // ── Voice/Video rooms state ──
+  const [roomsPanelKind, setRoomsPanelKind] = useState<"voice" | "video" | null>(null);
+  const [roomsRefreshSignal, setRoomsRefreshSignal] = useState(0);
+  const [currentRoom, setCurrentRoom] = useState<{
+    id: number; kind: "voice" | "video"; name: string; isVip: boolean; isCustom: boolean; createdBy: string | null; capacity: number;
+    initialMembers: RoomMember[];
+  } | null>(null);
+  const [joiningRoom, setJoiningRoom] = useState(false);
+  const [passwordPrompt, setPasswordPrompt] = useState<{ roomId: number } | null>(null);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const roomEventListenersRef = useRef<((m: Record<string, unknown>) => void)[]>([]);
+
+  const sendWs = useCallback((payload: object) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  const registerRoomListener = useCallback((cb: (m: Record<string, unknown>) => void) => {
+    roomEventListenersRef.current.push(cb);
+    return () => {
+      roomEventListenersRef.current = roomEventListenersRef.current.filter((x) => x !== cb);
+    };
+  }, []);
+
+  const joinRoom = useCallback(async (roomId: number, password?: string) => {
+    setJoiningRoom(true);
+    setJoinError(null);
+    try {
+      const r = await fetch(`/api/voice-rooms/${roomId}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: getStoredSession().sessionId, password: password ?? "" }),
+      });
+      const d = await r.json() as {
+        ok?: boolean; needsPassword?: boolean; error?: string;
+        room?: { id: number; kind: "voice" | "video"; name: string; isVip: boolean; isCustom: boolean; createdBy: string | null; capacity: number };
+        members?: RoomMember[];
+      };
+      if (r.status === 401 && d.needsPassword) {
+        setPasswordPrompt({ roomId });
+        setJoiningRoom(false);
+        return;
+      }
+      if (!r.ok || !d.ok || !d.room) {
+        setJoinError(d.error ?? "Katılınamadı");
+        setJoiningRoom(false);
+        return;
+      }
+      setCurrentRoom({
+        id: d.room.id, kind: d.room.kind, name: d.room.name, isVip: d.room.isVip,
+        isCustom: d.room.isCustom, createdBy: d.room.createdBy, capacity: d.room.capacity,
+        initialMembers: d.members ?? [],
+      });
+      setPasswordPrompt(null);
+      setPasswordInput("");
+      setRoomsPanelKind(null);
+    } catch {
+      setJoinError("Bağlantı hatası");
+    } finally {
+      setJoiningRoom(false);
+    }
+  }, []);
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
@@ -560,6 +629,19 @@ export default function ChatPage() {
                 [r.username]: Math.max((prev[r.room]?.[r.username] ?? 0), r.messageId),
               },
             }));
+          } else if (payload.type === "voice-rooms-changed") {
+            setRoomsRefreshSignal((n) => n + 1);
+          } else if (
+            payload.type === "webrtc-signal" ||
+            payload.type === "room-member-joined" ||
+            payload.type === "room-member-left" ||
+            payload.type === "room-toggle" ||
+            payload.type === "room-secret-msg"
+          ) {
+            // Dispatch to all registered room listeners
+            for (const cb of roomEventListenersRef.current) {
+              try { cb(payload as Record<string, unknown>); } catch { /* ignore */ }
+            }
           }
         } catch {}
       };
@@ -574,6 +656,10 @@ export default function ChatPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ username: uname, sessionId: sid }),
           }).catch(() => {});
+          // Identify this socket on the server for WebRTC signaling routing
+          try {
+            socket.send(JSON.stringify({ type: "identify", sessionId: sid }));
+          } catch { /* ignore */ }
         }
       };
 
@@ -590,6 +676,7 @@ export default function ChatPage() {
       if (destroyed) return;
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      wsRef.current = ws;
       attachHandlers(ws);
     }
 
@@ -1028,6 +1115,34 @@ export default function ChatPage() {
                   <rect width="18" height="13" rx="3" fill="#FF0000"/>
                   <path d="M7.2 9.1V3.9L12.3 6.5L7.2 9.1Z" fill="white"/>
                 </svg>
+              </button>
+              {/* Sesli Sohbet Odaları */}
+              <button
+                onClick={() => setRoomsPanelKind("voice")}
+                title="Sesli Sohbet Odaları"
+                style={{
+                  background: "#1565c0", color: "white", border: "none",
+                  borderRadius: "4px", padding: "3px 8px",
+                  fontSize: "11px", fontWeight: 700, cursor: "pointer",
+                  height: "22px", lineHeight: "16px",
+                  display: "flex", alignItems: "center", gap: "3px",
+                }}
+              >
+                🎙️ <span style={{ display: "none" }} className="rooms-btn-label">Sesli</span>
+              </button>
+              {/* Görüntülü Sohbet Odaları */}
+              <button
+                onClick={() => setRoomsPanelKind("video")}
+                title="Görüntülü Sohbet Odaları"
+                style={{
+                  background: "#7b1fa2", color: "white", border: "none",
+                  borderRadius: "4px", padding: "3px 8px",
+                  fontSize: "11px", fontWeight: 700, cursor: "pointer",
+                  height: "22px", lineHeight: "16px",
+                  display: "flex", alignItems: "center", gap: "3px",
+                }}
+              >
+                📹 <span style={{ display: "none" }} className="rooms-btn-label">Görüntülü</span>
               </button>
             </div>
 
@@ -1660,8 +1775,8 @@ export default function ChatPage() {
             )}
 
             <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "4px 2px" }}>
-              {/* ── Müzik Player — istasyon listeli ── */}
-              {isLoggedInView && !activeDmTab && activeRoom === "sohbet" && (
+              {/* Radyo kaldırıldı — yerini Sesli/Görüntülü Sohbet Odaları aldı (profile bar üstündeki butonlar) */}
+              {false && (
                 <div
                   style={{
                     padding: "5px 4px 4px",
@@ -2125,6 +2240,62 @@ export default function ChatPage() {
       {/* ── Engellenenler listesi modal ── */}
       {/* ── Üyeler / Members modal ── */}
       {showMembers && <MembersModal onClose={() => setShowMembers(false)} />}
+
+      {/* ── Voice/Video Rooms Panel ── */}
+      {roomsPanelKind && username && (
+        <RoomsPanel
+          kind={roomsPanelKind}
+          myUsername={username}
+          myIsVip={!!profileVisuals[username]?.isVip}
+          sessionId={getStoredSession().sessionId}
+          onClose={() => { setRoomsPanelKind(null); setJoinError(null); }}
+          onJoin={(roomId) => { void joinRoom(roomId); }}
+          refreshSignal={roomsRefreshSignal}
+        />
+      )}
+
+      {/* Password prompt for entering a protected room */}
+      {passwordPrompt && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 7000, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+          <div style={{ background: "white", borderRadius: "10px", padding: "20px", width: "100%", maxWidth: "320px" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: "15px" }}>🔒 Oda Şifresi</h3>
+            <input
+              type="text"
+              autoFocus
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void joinRoom(passwordPrompt.roomId, passwordInput); }}
+              placeholder="Şifreyi girin"
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: "5px", fontSize: "13px", boxSizing: "border-box", marginBottom: "10px" }}
+            />
+            {joinError && <p style={{ color: "#d32f2f", fontSize: "12px", margin: "4px 0" }}>{joinError}</p>}
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button onClick={() => { setPasswordPrompt(null); setPasswordInput(""); setJoinError(null); }} style={{ flex: 1, padding: "8px", border: "1px solid #ccc", background: "white", borderRadius: "5px", cursor: "pointer", fontWeight: 600 }}>İptal</button>
+              <button onClick={() => void joinRoom(passwordPrompt.roomId, passwordInput)} disabled={joiningRoom} style={{ flex: 1, padding: "8px", border: "none", background: "#1976d2", color: "white", borderRadius: "5px", cursor: "pointer", fontWeight: 600 }}>Katıl</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {joinError && !passwordPrompt && (
+        <div style={{ position: "fixed", top: "20px", left: "50%", transform: "translateX(-50%)", zIndex: 8000, background: "#c62828", color: "white", padding: "10px 16px", borderRadius: "6px", fontSize: "13px", boxShadow: "0 4px 12px rgba(0,0,0,0.3)" }}>
+          ⚠️ {joinError}
+          <button onClick={() => setJoinError(null)} style={{ marginLeft: "10px", background: "transparent", border: "none", color: "white", cursor: "pointer", fontSize: "16px" }}>×</button>
+        </div>
+      )}
+
+      {/* ── Room view (in-room WebRTC) ── */}
+      {currentRoom && username && (
+        <RoomView
+          room={currentRoom}
+          initialMembers={currentRoom.initialMembers}
+          myUsername={username}
+          sessionId={getStoredSession().sessionId}
+          sendWs={sendWs}
+          registerListener={registerRoomListener}
+          onLeave={() => { setCurrentRoom(null); setRoomsRefreshSignal((n) => n + 1); }}
+        />
+      )}
 
       {/* ── YouTube panel (persistent so video keeps playing while panel closed) ── */}
       {(showYoutube || currentYtVideo) && (

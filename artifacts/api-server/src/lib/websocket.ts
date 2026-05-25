@@ -1,11 +1,18 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { IncomingMessage } from "http";
 import { Server } from "http";
-import { db, onlineUsersTable, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { db, onlineUsersTable, usersTable, voiceRoomMembersTable, voiceRoomsTable } from "@workspace/db";
+import { eq, and } from "drizzle-orm";
 
 let wss: WebSocketServer | null = null;
 const clients = new Set<WebSocket>();
+
+// Map: username -> set of WebSocket connections (a user can have multiple tabs)
+const userClients = new Map<string, Set<WebSocket>>();
+
+// Per-socket metadata
+interface SocketMeta { username: string | null; }
+const meta = new WeakMap<WebSocket, SocketMeta>();
 
 async function sendCurrentUsers(ws: WebSocket) {
   try {
@@ -37,21 +44,215 @@ async function sendCurrentUsers(ws: WebSocket) {
   }
 }
 
+function attachUsername(ws: WebSocket, username: string) {
+  const m = meta.get(ws) ?? { username: null };
+  if (m.username && m.username !== username) {
+    const set = userClients.get(m.username);
+    if (set) { set.delete(ws); if (set.size === 0) userClients.delete(m.username); }
+  }
+  m.username = username;
+  meta.set(ws, m);
+  const set = userClients.get(username) ?? new Set<WebSocket>();
+  set.add(ws);
+  userClients.set(username, set);
+}
+
+function detachSocket(ws: WebSocket) {
+  const m = meta.get(ws);
+  if (m?.username) {
+    const set = userClients.get(m.username);
+    if (set) { set.delete(ws); if (set.size === 0) userClients.delete(m.username); }
+  }
+}
+
+async function resolveUsername(sessionId: string | undefined): Promise<string | null> {
+  if (!sessionId) return null;
+  try {
+    const row = await db.query.onlineUsersTable.findFirst({
+      where: (t, { eq }) => eq(t.id, sessionId),
+    });
+    return row?.username ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// AuthZ helper — is `username` currently a member of `roomId`?
+async function isRoomMember(username: string, roomId: number): Promise<boolean> {
+  const row = await db.query.voiceRoomMembersTable.findFirst({
+    where: (t, { eq, and }) => and(eq(t.username, username), eq(t.roomId, roomId)),
+  });
+  return !!row;
+}
+
+// On disconnect, remove user from all rooms and notify; auto-delete empty custom rooms
+async function cleanupUserRooms(username: string): Promise<void> {
+  try {
+    const myRows = await db.select().from(voiceRoomMembersTable).where(eq(voiceRoomMembersTable.username, username));
+    if (myRows.length === 0) return;
+
+    await db.delete(voiceRoomMembersTable).where(eq(voiceRoomMembersTable.username, username));
+
+    for (const r of myRows) {
+      const remaining = await db.select().from(voiceRoomMembersTable).where(eq(voiceRoomMembersTable.roomId, r.roomId));
+      if (remaining.length > 0) {
+        const payload = JSON.stringify({ type: "room-member-left", roomId: r.roomId, username });
+        for (const m2 of remaining) {
+          const set = userClients.get(m2.username);
+          if (!set) continue;
+          for (const c of set) if (c.readyState === WebSocket.OPEN) c.send(payload);
+        }
+      } else {
+        // Auto-delete empty custom room
+        const room = await db.query.voiceRoomsTable.findFirst({ where: (t, { eq }) => eq(t.id, r.roomId) });
+        if (room && room.isCustom === 1) {
+          await db.delete(voiceRoomsTable).where(eq(voiceRoomsTable.id, r.roomId));
+        }
+      }
+    }
+    // Tell all clients to refresh room list
+    const changedPayload = JSON.stringify({ type: "voice-rooms-changed" });
+    for (const c of clients) if (c.readyState === WebSocket.OPEN) c.send(changedPayload);
+  } catch {
+    // ignore
+  }
+}
+
 export function initWebSocket(server: Server) {
   wss = new WebSocketServer({ server, path: "/ws" });
 
   wss.on("connection", (ws: WebSocket, _req: IncomingMessage) => {
     clients.add(ws);
+    meta.set(ws, { username: null });
 
-    // Send current online users immediately to the new client
     void sendCurrentUsers(ws);
+
+    ws.on("message", (raw: Buffer | ArrayBuffer | string) => {
+      let msg: Record<string, unknown>;
+      try {
+        const text = typeof raw === "string" ? raw : raw.toString();
+        msg = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = msg["type"];
+
+      if (type === "identify") {
+        void (async () => {
+          const sid = msg["sessionId"];
+          if (typeof sid === "string") {
+            const u = await resolveUsername(sid);
+            if (u) {
+              attachUsername(ws, u);
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "identified", username: u }));
+              }
+            }
+          }
+        })();
+        return;
+      }
+
+      // For all other messages, require identification
+      const m = meta.get(ws);
+      if (!m?.username) return;
+      const fromUser = m.username;
+
+      // ── WebRTC signaling: forward to target user (both must be in same room) ──
+      if (type === "webrtc-signal") {
+        const to = msg["to"];
+        const roomId = Number(msg["roomId"]);
+        if (typeof to !== "string" || !Number.isFinite(roomId)) return;
+        void (async () => {
+          // AuthZ: both sender and recipient must be in this room
+          const [senderOk, recipientOk] = await Promise.all([
+            isRoomMember(fromUser, roomId),
+            isRoomMember(to, roomId),
+          ]);
+          if (!senderOk || !recipientOk) return;
+
+          const data = JSON.stringify({
+            type: "webrtc-signal",
+            from: fromUser,
+            signalType: msg["signalType"],
+            payload: msg["payload"],
+            roomId,
+          });
+          const set = userClients.get(to);
+          if (set) {
+            for (const c of set) if (c.readyState === WebSocket.OPEN) c.send(data);
+          }
+        })();
+        return;
+      }
+
+      // ── Room mic/cam toggle ──
+      if (type === "room-toggle") {
+        const roomId = Number(msg["roomId"]);
+        const kind = msg["kind"];
+        if (!Number.isFinite(roomId) || (kind !== "mic" && kind !== "cam")) return;
+        const muted = msg["muted"] === true;
+        void (async () => {
+          // AuthZ: must be a room member
+          if (!(await isRoomMember(fromUser, roomId))) return;
+
+          // Persist toggle state — only for THIS user's row in this room
+          await db.update(voiceRoomMembersTable)
+            .set(kind === "mic" ? { micMuted: muted ? 1 : 0 } : { camMuted: muted ? 1 : 0 })
+            .where(and(eq(voiceRoomMembersTable.roomId, roomId), eq(voiceRoomMembersTable.username, fromUser)));
+
+          const members = await db.select().from(voiceRoomMembersTable).where(eq(voiceRoomMembersTable.roomId, roomId));
+          const data = JSON.stringify({ type: "room-toggle", roomId, from: fromUser, kind, muted });
+          for (const target of members.map((m2) => m2.username)) {
+            const set = userClients.get(target);
+            if (!set) continue;
+            for (const c of set) if (c.readyState === WebSocket.OPEN) c.send(data);
+          }
+        })();
+        return;
+      }
+
+      // ── Room secret chat ──
+      if (type === "room-secret-msg") {
+        const roomId = Number(msg["roomId"]);
+        const text = String(msg["text"] ?? "").slice(0, 1000);
+        if (!Number.isFinite(roomId) || !text) return;
+        void (async () => {
+          // AuthZ: must be a room member
+          if (!(await isRoomMember(fromUser, roomId))) return;
+
+          const members = await db.select().from(voiceRoomMembersTable).where(eq(voiceRoomMembersTable.roomId, roomId));
+          const data = JSON.stringify({ type: "room-secret-msg", roomId, from: fromUser, text, ts: Date.now() });
+          for (const target of members.map((m2) => m2.username)) {
+            const set = userClients.get(target);
+            if (!set) continue;
+            for (const c of set) if (c.readyState === WebSocket.OPEN) c.send(data);
+          }
+        })();
+        return;
+      }
+    });
 
     ws.on("close", () => {
       clients.delete(ws);
+      const m = meta.get(ws);
+      const wasUser = m?.username ?? null;
+      detachSocket(ws);
+      // If this user has no remaining sockets, clean them out of any rooms
+      if (wasUser && !userClients.has(wasUser)) {
+        void cleanupUserRooms(wasUser);
+      }
     });
 
     ws.on("error", () => {
       clients.delete(ws);
+      const m = meta.get(ws);
+      const wasUser = m?.username ?? null;
+      detachSocket(ws);
+      if (wasUser && !userClients.has(wasUser)) {
+        void cleanupUserRooms(wasUser);
+      }
     });
   });
 
@@ -64,5 +265,14 @@ export function broadcastMessage(payload: object) {
     if (client.readyState === WebSocket.OPEN) {
       client.send(data);
     }
+  }
+}
+
+export function sendToUsers(usernames: string[], payload: object) {
+  const data = JSON.stringify(payload);
+  for (const u of usernames) {
+    const set = userClients.get(u);
+    if (!set) continue;
+    for (const c of set) if (c.readyState === WebSocket.OPEN) c.send(data);
   }
 }
