@@ -2155,7 +2155,7 @@ export default function ChatPage() {
           </div>
           {/* YouTube iframe */}
           <iframe
-            src="https://m.youtube.com/"
+            src="https://www.youtube.com/"
             style={{ flex: 1, border: "none", width: "100%", background: "#0f0f0f" }}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
