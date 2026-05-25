@@ -10,6 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import { MembersModal } from "@/components/MembersModal";
+import { YouTubePanel } from "@/components/YouTubePanel";
 import AdminModal from "@/components/AdminModal";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
@@ -2125,44 +2126,7 @@ export default function ChatPage() {
       {showMembers && <MembersModal onClose={() => setShowMembers(false)} />}
 
       {/* ── YouTube panel ── */}
-      {showYoutube && (
-        <div style={{
-          position: "fixed", inset: 0, zIndex: 4000,
-          display: "flex", flexDirection: "column",
-          background: "#0f0f0f",
-        }}>
-          {/* Header */}
-          <div style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            background: "#212121", padding: "8px 14px", flexShrink: 0,
-            borderBottom: "2px solid #ff0000",
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
-                <rect width="28" height="20" rx="4" fill="#FF0000"/>
-                <path d="M11.2 14.3V5.7L19.6 10L11.2 14.3Z" fill="white"/>
-              </svg>
-              <span style={{ color: "white", fontWeight: 700, fontSize: "16px", letterSpacing: "0.5px" }}>YouTube</span>
-            </div>
-            <button
-              onClick={() => setShowYoutube(false)}
-              style={{
-                background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "50%",
-                color: "white", fontSize: "18px", cursor: "pointer",
-                width: "32px", height: "32px", display: "flex", alignItems: "center", justifyContent: "center",
-              }}
-            >✕</button>
-          </div>
-          {/* YouTube iframe */}
-          <iframe
-            src="https://www.youtube.com/"
-            style={{ flex: 1, border: "none", width: "100%", background: "#0f0f0f" }}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowFullScreen
-            title="YouTube"
-          />
-        </div>
-      )}
+      {showYoutube && <YouTubePanel onClose={() => setShowYoutube(false)} />}
 
       {showBlockList && (
         <>

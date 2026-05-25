@@ -12,6 +12,7 @@ import blocksRouter from "./blocks";
 import membersRouter from "./members";
 import adminRouter from "./admin";
 import moderationRouter from "./moderation";
+import youtubeRouter from "./youtube";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(blocksRouter);
 router.use(membersRouter);
 router.use(adminRouter);
 router.use(moderationRouter);
+router.use(youtubeRouter);
 
 export default router;
