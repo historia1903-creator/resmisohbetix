@@ -25,6 +25,7 @@ function GoogleIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+// ── Improved CAPTCHA: +, −, ×, ÷ ──────────────────────────────────────────────
 type MathOp = "+" | "−" | "×" | "÷";
 interface MathQ { a: number; b: number; op: MathOp; answer: number }
 
@@ -132,209 +133,299 @@ export default function LoginModal({ onClose, onJoin, googleUser, onGoogleLogout
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nickname: nick }),
       });
-      const data = await r.json() as { profile?: ChatProfile; error?: string };
-      if (!r.ok) { setError(data.error ?? "Profil oluşturulamadı."); return null; }
-      return data.profile ?? null;
-    } catch { setError("Bağlantı hatası."); return null; }
-    finally { setCreating(false); }
-  };
-
-  const handleCreate = async () => {
-    const nick = newNick.trim();
-    if (!nick) { setError("Bir takma ad girin."); return; }
-    const profile = await createProfile(nick);
-    if (profile) {
-      await fetchProfiles();
-      setSelectedId(profile.id);
-      setShowCreate(false);
-      setNewNick("");
+      const d = await r.json() as ChatProfile & { error?: string };
+      if (!r.ok) { setError(d.error ?? "Hata oluştu."); return null; }
+      return d;
+    } catch {
+      setError("Bağlantı hatası.");
+      return null;
+    } finally {
+      setCreating(false);
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const deleteProfile = async (id: number) => {
     setDeleting(id);
     try {
       await fetch(`/api/chat-profiles/${id}`, { method: "DELETE", credentials: "include" });
-      await fetchProfiles();
-      if (selectedId === id) setSelectedId(null);
-    } finally { setDeleting(null); setProfileMenu(null); }
+      setProfiles((prev) => {
+        const next = (prev ?? []).filter((p) => p.id !== id);
+        if (selectedId === id) setSelectedId(next[0]?.id ?? null);
+        return next;
+      });
+      setProfileMenu(null);
+    } finally {
+      setDeleting(null);
+    }
   };
 
   const handleJoin = async () => {
     setError("");
     if (!captchaVerified) { setError("Lütfen robot olmadığınızı onaylayın."); return; }
 
-    if (googleUser) {
-      if (!selectedId) { setError("Bir profil seçin veya oluşturun."); return; }
-      const profile = profiles?.find((p) => p.id === selectedId);
-      if (!profile) { setError("Profil bulunamadı."); return; }
-      setLoading(true);
-      try {
-        const r = await fetch("/api/login", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ profileId: selectedId }),
-        });
-        const data = await r.json() as { sessionId?: string; username?: string; error?: string };
-        if (!r.ok) { setError(data.error ?? "Giriş yapılamadı."); return; }
-        onJoin(data.username ?? profile.nickname);
-      } catch { setError("Bağlantı hatası."); }
-      finally { setLoading(false); }
-    } else {
-      const name = guestName.trim();
-      if (!name) { setError("Bir takma ad girin."); return; }
-      if (name.length < 2 || name.length > 20) { setError("Takma ad 2-20 karakter olmalı."); return; }
-      setLoading(true);
-      try {
-        const r = await fetch("/api/login", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: name }),
-        });
-        const data = await r.json() as { sessionId?: string; username?: string; error?: string };
-        if (!r.ok) { setError(data.error ?? "Giriş yapılamadı."); return; }
-        onJoin(data.username ?? name);
-      } catch { setError("Bağlantı hatası."); }
-      finally { setLoading(false); }
+    setLoading(true);
+    try {
+      if (googleUser) {
+        if (profiles !== null && profiles.length > 0 && !showCreate) {
+          const profile = profiles.find((p) => p.id === selectedId);
+          if (!profile) { setError("Bir profil seçin."); return; }
+          await onJoin(profile.nickname);
+        } else {
+          const nick = newNick.trim();
+          if (!nick) { setError("Kullanıcı adı girin."); return; }
+          const created = await createProfile(nick);
+          if (!created) return;
+          await onJoin(created.nickname);
+        }
+      } else {
+        if (!guestName.trim()) { setError("Lütfen bir isim girin."); return; }
+        await onJoin(guestName.trim());
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
+  const btn: React.CSSProperties = {
+    width: "100%", padding: "11px", borderRadius: "6px", fontWeight: 700,
+    color: "white", fontSize: "14px", border: "none", cursor: "pointer",
+    background: "linear-gradient(135deg, #00aadd, #0088bb)",
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: "100%", border: "1.5px solid #ccc", borderRadius: "4px",
+    padding: "9px 12px", fontSize: "14px", outline: "none", boxSizing: "border-box",
+    textAlign: "center",
+  };
+
   return (
-    <div
-      style={{ position: "fixed", inset: 0, zIndex: 999, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div style={{ background: "white", borderRadius: "12px", padding: "28px 24px", width: "100%", maxWidth: "400px", boxShadow: "0 8px 40px rgba(0,0,0,0.35)", maxHeight: "90vh", overflowY: "auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "22px" }}>
-          <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 700, color: "#222" }}>
-            {googleUser ? "Profil Seç" : "Sohbete Giriş"}
-          </h2>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "20px", color: "#888" }}>✕</button>
+    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal-box">
+        {/* Header */}
+        <div className="modal-header">
+          <span>Çhata giriş</span>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: "white", fontSize: "20px", cursor: "pointer", lineHeight: 1 }}>✕</button>
         </div>
 
-        {error && (
-          <div style={{ background: "#fdecea", border: "1px solid #f5c6cb", borderRadius: "6px", padding: "10px 14px", marginBottom: "16px", color: "#c62828", fontSize: "13px" }}>
-            {error}
-          </div>
-        )}
-
-        {googleUser ? (
-          /* ── Google user flow ── */
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px", padding: "10px 12px", background: "#f1f8ff", borderRadius: "8px", border: "1px solid #c8dff8" }}>
-              <GoogleIcon size={20} />
-              <div>
-                <p style={{ margin: 0, fontWeight: 600, fontSize: "13px", color: "#333" }}>{googleUser.displayName}</p>
-                <p style={{ margin: 0, fontSize: "11px", color: "#888" }}>{googleUser.email}</p>
-              </div>
-              {onGoogleLogout && (
-                <button onClick={onGoogleLogout} style={{ marginLeft: "auto", background: "none", border: "1px solid #ccc", borderRadius: "6px", padding: "3px 10px", fontSize: "12px", cursor: "pointer", color: "#555" }}>
-                  Çıkış
+        <div style={{ padding: "20px" }}>
+          {googleUser ? (
+            /* ── Google authenticated ── */
+            <>
+              {/* Greeting */}
+              <div style={{ textAlign: "center", marginBottom: "20px" }}>
+                <p style={{ fontWeight: 700, fontSize: "15px", color: "#333", marginBottom: "6px" }}>
+                  Merhaba <GoogleIcon size={16} /> <span style={{ color: "#5b3a8a" }}>{googleUser.displayName}</span>!
+                </p>
+                <button
+                  onClick={onGoogleLogout}
+                  style={{ color: "#0066cc", fontSize: "13px", background: "none", border: "none", cursor: "pointer", textDecoration: "underline" }}
+                >
+                  Çıkış yapın
                 </button>
-              )}
-            </div>
+              </div>
 
-            {profiles === null ? (
-              <p style={{ textAlign: "center", color: "#888", fontSize: "13px" }}>Yükleniyor…</p>
-            ) : (
-              <div style={{ marginBottom: "16px" }}>
-                {profiles.map((p) => (
-                  <div
-                    key={p.id}
-                    onClick={() => { setSelectedId(p.id); setProfileMenu(null); }}
-                    style={{ display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", borderRadius: "8px", marginBottom: "6px", border: selectedId === p.id ? "2px solid #1a73e8" : "2px solid #eee", background: selectedId === p.id ? "#e8f0fe" : "white", cursor: "pointer", transition: "all 0.15s" }}
-                  >
-                    <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "#1a73e8", display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontWeight: 700, fontSize: "16px", flexShrink: 0 }}>
-                      {p.nickname.charAt(0).toUpperCase()}
-                    </div>
-                    <span style={{ flex: 1, fontWeight: 600, fontSize: "14px", color: "#222" }}>{p.nickname}</span>
-                    <div style={{ position: "relative" }}>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); setProfileMenu(profileMenu === p.id ? null : p.id); }}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: "#888", fontSize: "18px", padding: "2px 6px" }}
-                      >⋯</button>
-                      {profileMenu === p.id && (
-                        <div style={{ position: "absolute", right: 0, top: "100%", background: "white", border: "1px solid #ddd", borderRadius: "6px", boxShadow: "0 4px 12px rgba(0,0,0,0.15)", zIndex: 10, minWidth: "120px" }}>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }}
-                            disabled={deleting === p.id}
-                            style={{ display: "block", width: "100%", padding: "10px 14px", background: "none", border: "none", cursor: "pointer", textAlign: "left", color: "#d32f2f", fontSize: "13px" }}
-                          >
-                            {deleting === p.id ? "Siliniyor…" : "🗑 Sil"}
-                          </button>
-                        </div>
-                      )}
-                    </div>
+              {profiles === null ? (
+                <p style={{ textAlign: "center", color: "#999", fontSize: "14px", marginBottom: "16px" }}>Yükleniyor...</p>
+              ) : profiles.length === 0 && !showCreate ? (
+                /* ── No profiles: create form ── */
+                <>
+                  <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", marginBottom: "10px" }}>Yeni profil oluştur</p>
+                  <input
+                    type="text"
+                    placeholder="Yeni adınız"
+                    value={newNick}
+                    onChange={(e) => setNewNick(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleJoin()}
+                    style={{ ...inputStyle, marginBottom: "14px" }}
+                    maxLength={20}
+                    autoFocus
+                  />
+                </>
+              ) : (
+                /* ── Has profiles: profile selector ── */
+                <>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+                    <p style={{ fontWeight: 700, fontSize: "14px", color: "#222", margin: 0 }}>Profil seçin</p>
+                    <button
+                      onClick={fetchProfiles}
+                      title="Yenile"
+                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: "#555", padding: "2px 4px" }}
+                    >↺</button>
                   </div>
-                ))}
-                {profiles.length < 3 && (
-                  showCreate ? (
-                    <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
+
+                  {/* Profile list */}
+                  <div style={{ border: "1px solid #ddd", borderRadius: "6px", overflow: "visible", marginBottom: "4px" }}>
+                    {profiles.map((p, idx) => (
+                      <div
+                        key={p.id}
+                        onClick={() => { setSelectedId(p.id); setShowCreate(false); }}
+                        style={{
+                          display: "flex", alignItems: "center", gap: "10px",
+                          padding: "10px 12px", cursor: "pointer", position: "relative",
+                          background: selectedId === p.id ? "#f0f4ff" : "white",
+                          borderBottom: idx < profiles.length - 1 ? "1px solid #eee" : "none",
+                        }}
+                      >
+                        {/* Radio */}
+                        <div style={{
+                          width: "18px", height: "18px", borderRadius: "50%",
+                          border: selectedId === p.id ? "5px solid #1a73e8" : "2px solid #bbb",
+                          flexShrink: 0, background: "white",
+                        }} />
+                        <span style={{ flex: 1, fontSize: "14px", fontWeight: 500, color: "#222" }}>{p.nickname}</span>
+                        {/* "..." button */}
+                        <div style={{ position: "relative" }}>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setProfileMenu(profileMenu === p.id ? null : p.id);
+                            }}
+                            style={{
+                              background: "none", border: "1px solid #ddd", borderRadius: "4px",
+                              cursor: "pointer", padding: "2px 7px", fontSize: "14px", color: "#555",
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            •••
+                          </button>
+                          {profileMenu === p.id && (
+                            <>
+                              <div style={{ position: "fixed", inset: 0, zIndex: 100 }} onClick={() => setProfileMenu(null)} />
+                              <div style={{
+                                position: "absolute", right: 0, top: "26px", zIndex: 101,
+                                background: "white", border: "1px solid #ddd", borderRadius: "6px",
+                                boxShadow: "0 4px 16px rgba(0,0,0,0.15)", minWidth: "130px", overflow: "hidden",
+                              }}>
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); deleteProfile(p.id); }}
+                                  disabled={deleting === p.id}
+                                  style={{
+                                    display: "block", width: "100%", padding: "10px 14px",
+                                    textAlign: "left", background: "none", border: "none",
+                                    cursor: "pointer", fontSize: "13px", color: "#c62828", fontWeight: 600,
+                                  }}
+                                >
+                                  {deleting === p.id ? "Siliniyor..." : "Silmek"}
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+
+                    {/* + Yeni profil oluştur row */}
+                    {profiles.length < 10 && (
+                      <div
+                        onClick={() => { setShowCreate((v) => !v); setSelectedId(null); }}
+                        style={{
+                          display: "flex", alignItems: "center", gap: "8px",
+                          padding: "9px 12px", cursor: "pointer",
+                          background: showCreate ? "#f0f4ff" : "white",
+                          borderTop: "1px dashed #ddd", color: "#1a73e8",
+                          fontSize: "13px", fontWeight: 600,
+                        }}
+                      >
+                        <span style={{ fontSize: "16px", lineHeight: 1 }}>+</span>
+                        Yeni profil oluştur
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Inline create form */}
+                  {showCreate && (
+                    <div style={{ marginTop: "8px", marginBottom: "4px" }}>
                       <input
                         ref={newNickRef}
+                        type="text"
+                        placeholder="Yeni adınız"
                         value={newNick}
                         onChange={(e) => setNewNick(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-                        placeholder="Takma ad"
+                        onKeyDown={(e) => e.key === "Enter" && handleJoin()}
+                        style={{ ...inputStyle, marginBottom: "4px" }}
                         maxLength={20}
-                        style={{ flex: 1, padding: "8px 10px", border: "1px solid #ccc", borderRadius: "6px", fontSize: "14px", outline: "none" }}
                       />
-                      <button onClick={handleCreate} disabled={creating} style={{ padding: "8px 14px", background: "#1a73e8", color: "white", border: "none", borderRadius: "6px", fontSize: "13px", fontWeight: 700, cursor: "pointer" }}>
-                        {creating ? "…" : "Ekle"}
-                      </button>
-                      <button onClick={() => setShowCreate(false)} style={{ padding: "8px 12px", background: "#eee", color: "#555", border: "none", borderRadius: "6px", fontSize: "13px", cursor: "pointer" }}>İptal</button>
                     </div>
-                  ) : (
-                    <button
-                      onClick={() => setShowCreate(true)}
-                      style={{ width: "100%", padding: "10px", background: "none", border: "2px dashed #ccc", borderRadius: "8px", color: "#888", fontSize: "13px", cursor: "pointer", marginTop: "4px" }}
-                    >
-                      + Yeni profil ekle
-                    </button>
-                  )
-                )}
+                  )}
+                </>
+              )}
+
+              {/* CAPTCHA checkbox */}
+              <CaptchaBox verified={captchaVerified} onClick={openCaptcha} />
+
+              {error && <p style={{ color: "#cc0000", fontSize: "13px", marginBottom: "10px" }}>{error}</p>}
+
+              <button
+                onClick={handleJoin}
+                disabled={loading || creating}
+                style={{ ...btn, opacity: loading || creating ? 0.7 : 1 }}
+              >
+                {loading || creating ? "Giriliyor..." : "Chata girin"}
+              </button>
+            </>
+          ) : (
+            /* ── Not Google authenticated ── */
+            <>
+              <p style={{ fontWeight: 700, fontSize: "14px", color: "#333", marginBottom: "14px" }}>Hesapla giriş yap</p>
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "16px" }}>
+                {/* Google */}
+                <button
+                  onClick={() => { window.location.href = "/api/auth/google"; }}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "40px", height: "40px", border: "1px solid #ccc", borderRadius: "50%", background: "white", cursor: "pointer" }}
+                  title="Google ile giriş"
+                >
+                  <GoogleIcon size={20} />
+                </button>
+                {/* Facebook — Yakında */}
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }}>
+                  <button
+                    disabled
+                    style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "40px", height: "40px", border: "none", borderRadius: "50%", background: "#9ab8e8", cursor: "not-allowed", opacity: 0.75 }}
+                    title="Facebook ile giriş — Yakında"
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="white">
+                      <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.267h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/>
+                    </svg>
+                  </button>
+                  <span style={{ fontSize: "9px", color: "#999", fontWeight: 600 }}>Yakında</span>
+                </div>
               </div>
-            )}
 
-            {/* CAPTCHA checkbox */}
-            <CaptchaBox verified={captchaVerified} onClick={openCaptcha} />
+              <div style={{ display: "flex", alignItems: "center", marginBottom: "16px" }}>
+                <div style={{ flex: 1, height: "1px", background: "#e0e0e0" }} />
+                <span style={{ padding: "0 12px", color: "#999", fontSize: "13px" }}>veya</span>
+                <div style={{ flex: 1, height: "1px", background: "#e0e0e0" }} />
+              </div>
 
-            <button
-              onClick={handleJoin}
-              disabled={loading || !selectedId}
-              style={{ width: "100%", padding: "12px", background: loading || !selectedId ? "#ccc" : "#1a73e8", color: "white", border: "none", borderRadius: "8px", fontSize: "15px", fontWeight: 700, cursor: loading || !selectedId ? "default" : "pointer", transition: "background 0.2s" }}
-            >
-              {loading ? "Girilyor…" : "Sohbete Gir"}
-            </button>
-          </div>
-        ) : (
-          /* ── Guest flow ── */
-          <div>
-            <label style={{ display: "block", fontWeight: 600, fontSize: "14px", color: "#333", marginBottom: "6px" }}>Takma Ad</label>
-            <input
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleJoin()}
-              placeholder="Nickini gir…"
-              maxLength={20}
-              style={{ width: "100%", padding: "11px 12px", border: "1.5px solid #ccc", borderRadius: "8px", fontSize: "15px", outline: "none", marginBottom: "16px", boxSizing: "border-box" }}
-              autoFocus
-            />
+              <p style={{ fontWeight: 700, fontSize: "14px", color: "#333", marginBottom: "8px" }}>Misafir girişi</p>
+              <input
+                type="text"
+                placeholder="Misafir adı"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleJoin()}
+                style={{ ...inputStyle, marginBottom: "12px", textAlign: "left" }}
+                maxLength={20}
+              />
 
-            {/* CAPTCHA checkbox */}
-            <CaptchaBox verified={captchaVerified} onClick={openCaptcha} />
+              <CaptchaBox verified={captchaVerified} onClick={openCaptcha} />
 
-            <button
-              onClick={handleJoin}
-              disabled={loading}
-              style={{ width: "100%", padding: "12px", background: loading ? "#ccc" : "#1a73e8", color: "white", border: "none", borderRadius: "8px", fontSize: "15px", fontWeight: 700, cursor: loading ? "default" : "pointer", transition: "background 0.2s" }}
-            >
-              {loading ? "Girilyor…" : "Sohbete Gir"}
-            </button>
-          </div>
-        )}
+              {error && <p style={{ color: "#cc0000", fontSize: "13px", marginBottom: "10px" }}>{error}</p>}
+
+              <button onClick={handleJoin} disabled={loading} style={{ ...btn, opacity: loading ? 0.7 : 1 }}>
+                {loading ? "Giriliyor..." : "Chata girin"}
+              </button>
+
+              <p style={{ textAlign: "center", fontSize: "11px", color: "#888", marginTop: "12px" }}>
+                Platformu kullanarak{" "}
+                <a href="/gizlilik-politikasi" style={{ color: "#0066cc" }}>gizlilik politikamızı</a>
+                {" "}ve{" "}
+                <a href="/kullanim-sozlesmesi" style={{ color: "#0066cc" }}>kullanım sözleşmemizi</a>
+                {" "}kabul etmiş sayılırsınız.
+              </p>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Math CAPTCHA modal */}
@@ -380,25 +471,28 @@ export default function LoginModal({ onClose, onJoin, googleUser, onGoogleLogout
 function CaptchaBox({ verified, onClick }: { verified: boolean; onClick: () => void }) {
   return (
     <div
-      onClick={onClick}
       style={{
         display: "flex", alignItems: "center", gap: "12px", marginBottom: "14px",
         padding: "12px 14px", border: "1px solid #ddd", borderRadius: "4px",
         background: "#fafafa", cursor: "pointer", userSelect: "none",
       }}
+      onClick={onClick}
     >
       <div style={{
         width: "22px", height: "22px", borderRadius: "3px",
-        border: verified ? "none" : "2px solid #aaa",
+        border: verified ? "none" : "2px solid #bbb",
         background: verified ? "#1a73e8" : "white",
         display: "flex", alignItems: "center", justifyContent: "center",
-        flexShrink: 0, transition: "all 0.2s",
+        flexShrink: 0, transition: "all 0.15s",
       }}>
-        {verified && <svg width="14" height="10" viewBox="0 0 14 10"><polyline points="1,5 5,9 13,1" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>}
+        {verified && <span style={{ color: "white", fontSize: "14px", fontWeight: 700, lineHeight: 1 }}>✓</span>}
       </div>
       <span style={{ fontWeight: 700, fontSize: "14px", color: "#222", flex: 1 }}>Ben robot değilim</span>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <span style={{ fontSize: "20px" }}>🛡️</span>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1px", opacity: 0.5 }}>
+        <svg width="28" height="28" viewBox="0 0 64 64" fill="none">
+          <path d="M32 4C16.536 4 4 16.536 4 32s12.536 28 28 28 28-12.536 28-28S47.464 4 32 4z" fill="#4A90D9" opacity="0.2"/>
+          <path d="M32 10c-12.15 0-22 9.85-22 22s9.85 22 22 22 22-9.85 22-22-9.85-22-22-22zm-3 31l-7-7 2.83-2.83L29 35.34l12.17-12.17L44 26l-15 15z" fill="#4A90D9"/>
+        </svg>
         <span style={{ fontSize: "8px", color: "#666", letterSpacing: "0.3px" }}>reCAPTCHA</span>
       </div>
     </div>
