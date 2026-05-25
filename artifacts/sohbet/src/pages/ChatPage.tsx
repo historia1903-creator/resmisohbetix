@@ -211,6 +211,21 @@ const ddIconStyle: React.CSSProperties = {
   flexShrink: 0,
 };
 
+// ── Spam detection helpers ────────────────────────────────────────────────────
+function isGibberish(text: string): boolean {
+  const cleaned = text.toLowerCase().replace(/[^a-zçğıöşü]/g, "");
+  if (cleaned.length < 3) return true;
+  const vowels = (cleaned.match(/[aeıioöuüAEIİOÖUÜ]/gi) ?? []).length;
+  return vowels / cleaned.length < 0.18;
+}
+function strSimilarity(a: string, b: string): number {
+  const sa = new Set(a.toLowerCase().split(""));
+  const sb = new Set(b.toLowerCase().split(""));
+  const inter = [...sa].filter((c) => sb.has(c)).length;
+  const union = new Set([...a.toLowerCase().split(""), ...b.toLowerCase().split("")]).size;
+  return union === 0 ? 1 : inter / union;
+}
+
 const STATION_LIST = [
   { key: "kralfm",        name: "Kral FM",        genre: "Türkçe Pop",   flag: "🇹🇷" },
   { key: "powerturk",     name: "Power Türk",     genre: "Pop / Dans",   flag: "🇹🇷" },
@@ -264,6 +279,9 @@ export default function ChatPage() {
   const [musicError, setMusicError] = useState(false);
   const [currentStation, setCurrentStation] = useState("kralfm");
   const [showStationList, setShowStationList] = useState(false);
+  const [spamBlockedUntil, setSpamBlockedUntil] = useState(0);
+  const [spamSecsLeft, setSpamSecsLeft] = useState(0);
+  const recentSentRef = useRef<{ text: string; time: number }[]>([]);
   const [myStatus, setMyStatus] = useState<UserStatus>(() => (localStorage.getItem("sohbet_status") as UserStatus) ?? "online");
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
   const [showBlockList, setShowBlockList] = useState(false);
@@ -837,13 +855,46 @@ export default function ChatPage() {
     setActiveRoom((cur) => cur === room ? "sohbet" : cur);
   }, []);
 
+  // Spam countdown ticker
+  useEffect(() => {
+    if (spamBlockedUntil === 0) return;
+    setSpamSecsLeft(Math.ceil((spamBlockedUntil - Date.now()) / 1000));
+    const iv = setInterval(() => {
+      const left = Math.ceil((spamBlockedUntil - Date.now()) / 1000);
+      if (left <= 0) { setSpamBlockedUntil(0); setSpamSecsLeft(0); clearInterval(iv); }
+      else { setSpamSecsLeft(left); }
+    }, 500);
+    return () => clearInterval(iv);
+  }, [spamBlockedUntil]);
+
   const handleSend = useCallback(async () => {
     const text = msgText.trim();
     if (!text) return;
     if (!isLoggedIn) { setShowLogin(true); return; }
+    if (Date.now() < spamBlockedUntil) return;
+
+    // Spam detection
+    const now = Date.now();
+    recentSentRef.current = [...recentSentRef.current.slice(-5), { text, time: now }];
+    const recent = recentSentRef.current;
+    if (recent.length >= 4) {
+      const last4 = recent.slice(-4);
+      const timeSpan = last4[3]!.time - last4[0]!.time;
+      if (timeSpan < 12000) {
+        const allGibberish = last4.every((m) => isGibberish(m.text));
+        const allSimilar = last4.slice(1).every((m, i) => strSimilarity(m.text, last4[i]!.text) >= 0.6);
+        if (allGibberish || allSimilar) {
+          setSpamBlockedUntil(Date.now() + 20000);
+          recentSentRef.current = [];
+          setMsgText("");
+          return;
+        }
+      }
+    }
+
     setMsgText("");
     await sendMessage.mutateAsync({ data: { username, text, room: activeRoom } });
-  }, [msgText, isLoggedIn, sendMessage, username, activeRoom]);
+  }, [msgText, isLoggedIn, sendMessage, username, activeRoom, spamBlockedUntil]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") handleSend();
@@ -1180,6 +1231,36 @@ export default function ChatPage() {
           {isLoggedInView ? (
             /* ── Logged-in chat view ── */
             <>
+              {/* ── Spam warning banner — only visible to spammer ── */}
+              {spamBlockedUntil > 0 && (
+                <div style={{
+                  flexShrink: 0,
+                  background: "linear-gradient(135deg, #b71c1c 0%, #e53935 100%)",
+                  color: "white",
+                  padding: "12px 16px",
+                  borderBottom: "2px solid #7f0000",
+                }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                    <span style={{ fontSize: "22px", flexShrink: 0 }}>🚫</span>
+                    <div style={{ flex: 1 }}>
+                      <p style={{ margin: "0 0 4px", fontWeight: 800, fontSize: "14px", letterSpacing: "0.3px" }}>
+                        SPAM UYARISI — MESAJ GÖNDERİM ENGELLENDİ!
+                      </p>
+                      <p style={{ margin: "0 0 5px", fontSize: "12px", lineHeight: 1.5 }}>
+                        Kısa süre içinde üst üste anlamsız veya tekrarlayan mesajlar gönderdiğiniz tespit edildi.
+                        Mesaj gönderme işleminiz <strong style={{ fontSize: "14px" }}>{spamSecsLeft} saniye</strong> süreyle geçici olarak engellendi.
+                      </p>
+                      <p style={{ margin: 0, fontSize: "11px", opacity: 0.85, lineHeight: 1.5 }}>
+                        ⚠️ Lütfen sohbet kurallarına uygun, anlamlı mesajlar gönderin. Tekrarlanan ihlaller durumunda hesabınız kalıcı olarak yasaklanabilir.
+                      </p>
+                    </div>
+                    <div style={{ flexShrink: 0, background: "rgba(0,0,0,0.3)", borderRadius: "50%", width: "44px", height: "44px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "18px", fontWeight: 800, flexDirection: "column" }}>
+                      <span style={{ fontSize: "16px", lineHeight: 1 }}>{spamSecsLeft}</span>
+                      <span style={{ fontSize: "8px", opacity: 0.8 }}>sn</span>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="chat-scroll" style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
                 {/* Welcome inline */}
                 <WelcomeInline />
@@ -1193,6 +1274,7 @@ export default function ChatPage() {
                   const isJoin = msg.text.startsWith("__join__");
                   const isLeave = msg.text.startsWith("__leave__");
                   const isImage = msg.text.startsWith("__img__:");
+                  const isGif = msg.text.startsWith("__gif__:");
 
                   if (isJoin) {
                     return (
@@ -1221,6 +1303,7 @@ export default function ChatPage() {
                   }
 
                   const imgUrl = isImage ? msg.text.replace("__img__:", "") : null;
+                  const gifUrl = isGif ? msg.text.replace("__gif__:", "") : null;
 
                   return (
                     <div
@@ -1276,6 +1359,13 @@ export default function ChatPage() {
                             src={imgUrl}
                             alt="resim"
                             style={{ maxWidth: "200px", maxHeight: "200px", borderRadius: "6px", marginTop: "4px", display: "block", border: "1px solid #ddd" }}
+                            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                          />
+                        ) : gifUrl ? (
+                          <img
+                            src={gifUrl}
+                            alt="gif"
+                            style={{ maxWidth: "200px", maxHeight: "160px", borderRadius: "8px", marginTop: "4px", display: "block", border: "1px solid #e0e0e0" }}
                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                           />
                         ) : (
@@ -1350,9 +1440,16 @@ export default function ChatPage() {
                 {/* Emoji panel — floats above input bar */}
                 {showEmoji && (
                   <EmojiPanel
-                    onSelect={(emoji) => {
-                      setMsgText((t) => t + emoji);
-                      inputRef.current?.focus();
+                    onSelect={(value) => {
+                      if (value.startsWith("__gif__:")) {
+                        setShowEmoji(false);
+                        if (isLoggedIn) {
+                          void sendMessage.mutateAsync({ data: { username, text: value, room: activeRoom } });
+                        }
+                      } else {
+                        setMsgText((t) => t + value);
+                        inputRef.current?.focus();
+                      }
                     }}
                     onClose={() => setShowEmoji(false)}
                   />
