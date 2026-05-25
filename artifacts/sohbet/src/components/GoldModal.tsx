@@ -8,10 +8,13 @@ interface CardPackage {
   label: string;
   popular?: boolean;
 }
-const CARD_PACKAGES: readonly CardPackage[] = [
-  { id: "starter",  coins: 80,   priceTRY: 79.99,   label: "Başlangıç" },
-  { id: "standard", coins: 250,  priceTRY: 249.99,  label: "Standart", popular: true },
-  { id: "premium",  coins: 2500, priceTRY: 2499.99, label: "Premium" },
+interface CardPackageWithLink extends CardPackage {
+  buyUrl: string;
+}
+const CARD_PACKAGES: readonly CardPackageWithLink[] = [
+  { id: "starter",  coins: 80,   priceTRY: 79.99,   label: "Başlangıç", buyUrl: "https://www.shopier.com/sohbetix/47546768" },
+  { id: "standard", coins: 250,  priceTRY: 249.99,  label: "Standart", popular: true, buyUrl: "https://www.shopier.com/sohbetix/47547006" },
+  { id: "premium",  coins: 2500, priceTRY: 2499.99, label: "Premium",  buyUrl: "https://www.shopier.com/sohbetix/47547023" },
 ];
 
 interface GoldModalProps {
@@ -448,21 +451,22 @@ export default function GoldModal({ onClose }: GoldModalProps) {
                             <div style={{ fontSize: "13px", color: "#444", marginBottom: "12px" }}>
                               {pkg.priceTRY.toFixed(2)} TL
                             </div>
-                            <button
-                              onClick={() => setCardMsg(
-                                `💳 Kredi kartı ile ödeme yakında aktif olacak.\nŞu an için Havale/EFT yöntemini kullanarak ${pkg.coins} altın (${pkg.priceTRY.toFixed(2)} TL) satın alabilirsiniz.`
-                              )}
+                            <a
+                              href={pkg.buyUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               style={{
-                                width: "100%",
+                                display: "block", width: "100%", boxSizing: "border-box",
                                 background: "linear-gradient(135deg, #34a853, #1e8e3e)",
-                                color: "white", border: "none",
+                                color: "white", textDecoration: "none",
                                 padding: "10px", borderRadius: "8px",
                                 cursor: "pointer", fontSize: "14px", fontWeight: 700,
+                                textAlign: "center",
                                 boxShadow: "0 3px 8px rgba(52,168,83,0.3)",
                               }}
                             >
-                              Satın Al
-                            </button>
+                              💳 Satın Al
+                            </a>
                           </div>
                         ))}
                       </div>
