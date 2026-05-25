@@ -286,6 +286,7 @@ export default function ChatPage() {
   const [blockedUsers, setBlockedUsers] = useState<Set<string>>(new Set());
   const [showBlockList, setShowBlockList] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
+  const [showYoutube, setShowYoutube] = useState(false);
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
@@ -999,17 +1000,34 @@ export default function ChatPage() {
             }}
           >
             {/* Üyeler button — left side of profile bar */}
-            <button
-              onClick={() => setShowMembers(true)}
-              style={{
-                background: "#5bc0de", color: "white", border: "none",
-                borderRadius: "4px", padding: "3px 10px",
-                fontSize: "12px", fontWeight: 600, cursor: "pointer",
-                height: "22px", lineHeight: "16px",
-              }}
-            >
-              Üyeler
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+              <button
+                onClick={() => setShowMembers(true)}
+                style={{
+                  background: "#5bc0de", color: "white", border: "none",
+                  borderRadius: "4px", padding: "3px 10px",
+                  fontSize: "12px", fontWeight: 600, cursor: "pointer",
+                  height: "22px", lineHeight: "16px",
+                }}
+              >
+                Üyeler
+              </button>
+              {/* YouTube button */}
+              <button
+                onClick={() => setShowYoutube(true)}
+                title="YouTube"
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  background: "#ff0000", border: "none", borderRadius: "4px",
+                  padding: "0 7px", height: "22px", cursor: "pointer",
+                }}
+              >
+                <svg width="18" height="13" viewBox="0 0 18 13" fill="none">
+                  <rect width="18" height="13" rx="3" fill="#FF0000"/>
+                  <path d="M7.2 9.1V3.9L12.3 6.5L7.2 9.1Z" fill="white"/>
+                </svg>
+              </button>
+            </div>
 
             <div
               onClick={() => setShowProfileMenu((v) => !v)}
@@ -2105,6 +2123,46 @@ export default function ChatPage() {
       {/* ── Engellenenler listesi modal ── */}
       {/* ── Üyeler / Members modal ── */}
       {showMembers && <MembersModal onClose={() => setShowMembers(false)} />}
+
+      {/* ── YouTube panel ── */}
+      {showYoutube && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 4000,
+          display: "flex", flexDirection: "column",
+          background: "#0f0f0f",
+        }}>
+          {/* Header */}
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            background: "#212121", padding: "8px 14px", flexShrink: 0,
+            borderBottom: "2px solid #ff0000",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
+                <rect width="28" height="20" rx="4" fill="#FF0000"/>
+                <path d="M11.2 14.3V5.7L19.6 10L11.2 14.3Z" fill="white"/>
+              </svg>
+              <span style={{ color: "white", fontWeight: 700, fontSize: "16px", letterSpacing: "0.5px" }}>YouTube</span>
+            </div>
+            <button
+              onClick={() => setShowYoutube(false)}
+              style={{
+                background: "rgba(255,255,255,0.1)", border: "none", borderRadius: "50%",
+                color: "white", fontSize: "18px", cursor: "pointer",
+                width: "32px", height: "32px", display: "flex", alignItems: "center", justifyContent: "center",
+              }}
+            >✕</button>
+          </div>
+          {/* YouTube iframe */}
+          <iframe
+            src="https://m.youtube.com/"
+            style={{ flex: 1, border: "none", width: "100%", background: "#0f0f0f" }}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            title="YouTube"
+          />
+        </div>
+      )}
 
       {showBlockList && (
         <>
