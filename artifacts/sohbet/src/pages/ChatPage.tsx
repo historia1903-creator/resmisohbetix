@@ -149,7 +149,7 @@ function WelcomeInline() {
     <div style={{ padding: "8px 8px 4px" }}>
       <div className="admin-notice">
         <p style={{ margin: "0 0 3px", fontWeight: 800, fontSize: "13px" }}>Dilek Ve Şikayetler İçin..!</p>
-        <p style={{ margin: "0 0 3px", fontSize: "12px", fontWeight: 600 }}>Bekir · Tek Tabanca · Burak - Kelebek</p>
+        <p style={{ margin: "0 0 3px", fontSize: "12px", fontWeight: 600 }}>Tek Tabanca · Burak</p>
         <p style={{ margin: 0, fontSize: "12px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
       </div>
     </div>
@@ -1501,7 +1501,7 @@ export default function ChatPage() {
                   </p>
                   <div className="admin-notice">
                     <p style={{ margin: "0 0 3px", fontWeight: 800, fontSize: "13px" }}>Dilek Ve Şikayetler İçin..!</p>
-                    <p style={{ margin: "0 0 3px", fontSize: "12px", fontWeight: 600 }}>Bekir · Tek Tabanca · Burak - Kelebek</p>
+                    <p style={{ margin: "0 0 3px", fontSize: "12px", fontWeight: 600 }}>Tek Tabanca · Burak</p>
                     <p style={{ margin: 0, fontSize: "12px", fontWeight: 600 }}>Adminlere Ulaşabilirsiniz..</p>
                   </div>
                 </div>
