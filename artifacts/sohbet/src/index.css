@@ -329,3 +329,63 @@
   border-radius: 4px !important;
   outline: 2px solid rgba(255, 140, 0, 0.7) !important;
 }
+
+/* ─── VIP styling ─── */
+@keyframes vipGoldShine {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+@keyframes vipLogoGlow {
+  0%, 100% { filter: drop-shadow(0 0 2px #ffd54f) drop-shadow(0 0 4px #ffa000); }
+  50%      { filter: drop-shadow(0 0 6px #ffeb3b) drop-shadow(0 0 10px #ffc107); }
+}
+
+.vip-nick-gold {
+  background: linear-gradient(90deg, #c98a00 0%, #fff3a8 25%, #ffb700 50%, #fff3a8 75%, #c98a00 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent !important;
+  animation: vipGoldShine 2.6s linear infinite;
+  font-weight: 800 !important;
+  letter-spacing: 0.2px;
+}
+
+.vip-nick-frame {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 180, 0, 0.55);
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255,215,0,0.10), rgba(255,180,0,0.22), rgba(255,215,0,0.10));
+  background-size: 200% 100%;
+  animation: vipGoldShine 3.2s linear infinite;
+  box-shadow: 0 0 4px rgba(255, 180, 0, 0.35) inset;
+}
+
+.vip-logo-glow {
+  display: inline-block;
+  vertical-align: middle;
+  animation: vipLogoGlow 1.6s ease-in-out infinite;
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+/* VIP big animated chat message text */
+@keyframes vipTextHue {
+  0%   { color: #d93636; }
+  25%  { color: #d97f00; }
+  50%  { color: #c9a200; }
+  75%  { color: #b32d8a; }
+  100% { color: #d93636; }
+}
+.vip-msg-text {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.2px;
+  animation: vipTextHue 5s ease-in-out infinite;
+  text-shadow: 0 0 1px rgba(255,180,0,0.25);
+}

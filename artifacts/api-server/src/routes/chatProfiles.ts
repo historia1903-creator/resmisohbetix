@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { db, chatProfilesTable } from "@workspace/db";
+import { db, chatProfilesTable, usersTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 
 const router = Router();
@@ -40,8 +40,18 @@ router.post("/chat-profiles", async (req: Request, res: Response) => {
     .select()
     .from(chatProfilesTable)
     .where(eq(chatProfilesTable.accountId, su.accountId));
-  if (existing.length >= 10) {
-    res.status(400).json({ error: "En fazla 10 profil oluşturabilirsiniz." }); return;
+
+  // VIP kullanıcılar 10, normal kullanıcılar 1 profil oluşturabilir
+  const me = await db.query.usersTable.findFirst({ where: eq(usersTable.accountId, su.accountId) });
+  const isActiveVip = !!me && me.isVip === 1 && (!me.vipExpiresAt || me.vipExpiresAt.getTime() > Date.now());
+  const maxProfiles = isActiveVip ? 10 : 1;
+  if (existing.length >= maxProfiles) {
+    res.status(400).json({
+      error: isActiveVip
+        ? "En fazla 10 profil oluşturabilirsiniz."
+        : "Normal üyeler en fazla 1 profil oluşturabilir. Daha fazla profil için VIP olun.",
+    });
+    return;
   }
 
   try {

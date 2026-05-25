@@ -66,6 +66,10 @@ router.get("/profile/me", requireAuth, async (req: Request, res: Response) => {
   const su = getSessionUser(req)!;
   const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, su.dbUserId) });
   if (!user) { res.status(404).json({ error: "Kullanıcı bulunamadı" }); return; }
+  const activeVip = user.isVip === 1 && (!user.vipExpiresAt || user.vipExpiresAt.getTime() > Date.now());
+  if (user.isVip === 1 && !activeVip) {
+    await db.update(usersTable).set({ isVip: 0 }).where(eq(usersTable.id, user.id));
+  }
   res.json({
     id: user.id,
     username: user.username,
@@ -84,7 +88,8 @@ router.get("/profile/me", requireAuth, async (req: Request, res: Response) => {
     textColor: user.textColor,
     boldNick: user.boldNick === 1,
     boldText: user.boldText === 1,
-    isVip: user.isVip === 1,
+    isVip: activeVip,
+    vipExpiresAt: user.vipExpiresAt?.toISOString() ?? null,
     photoUrl: user.photoUrl,
     lastUsernameChange: user.lastUsernameChange?.toISOString() ?? null,
   });
@@ -94,16 +99,29 @@ router.get("/profile/me", requireAuth, async (req: Request, res: Response) => {
 router.get("/profile/visuals", async (_req: Request, res: Response) => {
   const users = await db.query.usersTable.findMany({ where: isNull(usersTable.deletedAt) });
   const map: Record<string, { nickColor: string; textColor: string; boldNick: boolean; boldText: boolean; isVip: boolean; photoUrl?: string | null; role?: string }> = {};
+  const now = Date.now();
+  const expiredIds: number[] = [];
   for (const u of users) {
+    const vipExpired = u.isVip === 1 && u.vipExpiresAt && u.vipExpiresAt.getTime() < now;
+    if (vipExpired) expiredIds.push(u.id);
+    const activeVip = u.isVip === 1 && !vipExpired;
     map[u.username] = {
       nickColor: u.nickColor ?? "333333",
       textColor: u.textColor ?? "333333",
-      boldNick: u.boldNick === 1 && u.isVip === 1,
-      boldText: u.boldText === 1 && u.isVip === 1,
-      isVip: u.isVip === 1,
+      boldNick: u.boldNick === 1 && activeVip,
+      boldText: u.boldText === 1 && activeVip,
+      isVip: activeVip,
       photoUrl: u.photoUrl,
       role: u.role ?? "user",
     };
+  }
+  // Lazy auto-expire VIPs whose subscription elapsed
+  if (expiredIds.length > 0) {
+    void (async () => {
+      for (const id of expiredIds) {
+        await db.update(usersTable).set({ isVip: 0 }).where(eq(usersTable.id, id));
+      }
+    })();
   }
   res.json(map);
 });
@@ -129,9 +147,9 @@ router.get("/profile/username/:username", async (req: Request, res: Response) =>
     about: user.about,
     nickColor: user.nickColor,
     textColor: user.textColor,
-    boldNick: user.boldNick === 1 && user.isVip === 1,
-    boldText: user.boldText === 1 && user.isVip === 1,
-    isVip: user.isVip === 1,
+    boldNick: user.boldNick === 1 && user.isVip === 1 && (!user.vipExpiresAt || user.vipExpiresAt.getTime() > Date.now()),
+    boldText: user.boldText === 1 && user.isVip === 1 && (!user.vipExpiresAt || user.vipExpiresAt.getTime() > Date.now()),
+    isVip: user.isVip === 1 && (!user.vipExpiresAt || user.vipExpiresAt.getTime() > Date.now()),
     photoUrl: user.photoUrl,
     lastUsernameChange: user.lastUsernameChange?.toISOString() ?? null,
   });
@@ -142,14 +160,15 @@ router.get("/profile/:accountId", async (req: Request, res: Response) => {
   const { accountId } = req.params as { accountId: string };
   const user = await db.query.usersTable.findFirst({ where: eq(usersTable.accountId, accountId) });
   if (!user || user.deletedAt) { res.status(404).json({ error: "Profil bulunamadı" }); return; }
+  const activeVip = user.isVip === 1 && (!user.vipExpiresAt || user.vipExpiresAt.getTime() > Date.now());
   res.json({
     username: user.username,
     accountId: user.accountId,
     about: user.about,
     photoUrl: user.photoUrl,
     nickColor: user.nickColor,
-    boldNick: user.boldNick === 1 && user.isVip === 1,
-    isVip: user.isVip === 1,
+    boldNick: user.boldNick === 1 && activeVip,
+    isVip: activeVip,
     gender: user.gender,
     country: user.country,
   });
@@ -202,10 +221,23 @@ router.put("/profile", requireAuth, async (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// ── POST /api/profile/photo — upload profile photo ───────────────
+// ── POST /api/profile/photo — upload profile photo (GIF: VIP only) ───────────
 router.post("/profile/photo", requireAuth, upload.single("photo"), async (req: Request, res: Response) => {
   const su = getSessionUser(req)!;
   if (!req.file) { res.status(400).json({ error: "Dosya yüklenemedi" }); return; }
+
+  // VIP gate for animated GIF profile photos
+  if (req.file.mimetype === "image/gif") {
+    const me = await db.query.usersTable.findFirst({ where: eq(usersTable.id, su.dbUserId) });
+    const activeVip = !!me && me.isVip === 1 && (!me.vipExpiresAt || me.vipExpiresAt.getTime() > Date.now());
+    if (!activeVip) {
+      // remove the just-uploaded file
+      try { fs.unlinkSync(req.file.path); } catch {}
+      res.status(403).json({ error: "Hareketli GIF profil fotoğrafı yalnızca VIP üyeler içindir." });
+      return;
+    }
+  }
+
   const photoUrl = `/api/files/${req.file.filename}`;
   await db.update(usersTable).set({ photoUrl }).where(eq(usersTable.id, su.dbUserId));
   res.json({ photoUrl });

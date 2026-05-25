@@ -1412,6 +1412,7 @@ export default function ChatPage() {
                   const isLeave = msg.text.startsWith("__leave__");
                   const isImage = msg.text.startsWith("__img__:");
                   const isGif = msg.text.startsWith("__gif__:");
+                  const isVideo = msg.text.startsWith("__vid__:");
 
                   if (isJoin) {
                     return (
@@ -1441,6 +1442,7 @@ export default function ChatPage() {
 
                   const imgUrl = isImage ? msg.text.replace("__img__:", "") : null;
                   const gifUrl = isGif ? msg.text.replace("__gif__:", "") : null;
+                  const vidUrl = isVideo ? msg.text.replace("__vid__:", "") : null;
 
                   return (
                     <div
@@ -1466,20 +1468,36 @@ export default function ChatPage() {
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
-                          <span
-                            onClick={(e) => isLoggedIn && handleOpenUserMenu(e, msg.username)}
-                            style={{
-                              fontWeight: profileVisuals[msg.username]?.boldNick ? 700 : 600,
-                              fontSize: "13px",
-                              color: profileVisuals[msg.username]?.nickColor ? `#${profileVisuals[msg.username].nickColor}` : "#3366cc",
-                              cursor: isLoggedIn ? "pointer" : "default",
-                            }}
-                          >
-                            {msg.username}
-                            {profileVisuals[msg.username]?.isVip && <span style={{ marginLeft: "4px", background: "#f0a500", color: "white", fontSize: "9px", fontWeight: 700, padding: "1px 3px", borderRadius: "2px", verticalAlign: "middle" }}>VIP</span>}
-                            {profileVisuals[msg.username]?.role === "moderator" && <span style={{ marginLeft: "3px", fontSize: "12px", verticalAlign: "middle" }}>👤</span>}
-                            {profileVisuals[msg.username]?.role === "administrator" && <span style={{ marginLeft: "3px", fontSize: "12px", verticalAlign: "middle" }}>👑</span>}
-                          </span>
+                          {(() => {
+                            const vis = profileVisuals[msg.username];
+                            const isVip = vis?.isVip ?? false;
+                            const nick = (
+                              <span
+                                className={isVip ? "vip-nick-gold" : undefined}
+                                style={{
+                                  fontWeight: isVip ? 800 : (vis?.boldNick ? 700 : 600),
+                                  fontSize: "13px",
+                                  color: isVip ? undefined : (vis?.nickColor ? `#${vis.nickColor}` : "#3366cc"),
+                                }}
+                              >
+                                {msg.username}
+                              </span>
+                            );
+                            return (
+                              <span
+                                onClick={(e) => isLoggedIn && handleOpenUserMenu(e, msg.username)}
+                                style={{
+                                  display: "inline-flex", alignItems: "center", gap: 4,
+                                  cursor: isLoggedIn ? "pointer" : "default",
+                                }}
+                              >
+                                {isVip ? <span className="vip-nick-frame">{nick}</span> : nick}
+                                {isVip && <img src="/vip-logo.png" className="vip-logo-glow" alt="VIP" width={16} height={16} loading="lazy" />}
+                                {vis?.role === "moderator" && <span style={{ fontSize: "12px" }}>👤</span>}
+                                {vis?.role === "administrator" && <span style={{ fontSize: "12px" }}>👑</span>}
+                              </span>
+                            );
+                          })()}
                           <span style={{ fontSize: "11px", color: "#aaa" }}>
                             {formatTime(msg.createdAt)}
                           </span>
@@ -1505,12 +1523,24 @@ export default function ChatPage() {
                             style={{ maxWidth: "200px", maxHeight: "160px", borderRadius: "8px", marginTop: "4px", display: "block", border: "1px solid #e0e0e0" }}
                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                           />
+                        ) : vidUrl ? (
+                          <video
+                            src={vidUrl}
+                            controls
+                            preload="metadata"
+                            style={{ maxWidth: "260px", maxHeight: "220px", borderRadius: "8px", marginTop: "4px", display: "block", border: "1px solid #e0e0e0", background: "#000" }}
+                          />
                         ) : (
-                          <p style={{
-                            margin: "1px 0 0", fontSize: "13px", wordBreak: "break-word", lineHeight: 1.4,
-                            color: profileVisuals[msg.username]?.textColor ? `#${profileVisuals[msg.username].textColor}` : "#111",
-                            fontWeight: profileVisuals[msg.username]?.boldText ? 700 : 400,
-                          }}>
+                          <p
+                            className={profileVisuals[msg.username]?.isVip ? "vip-msg-text" : undefined}
+                            style={{
+                              margin: "1px 0 0",
+                              fontSize: profileVisuals[msg.username]?.isVip ? undefined : "13px",
+                              wordBreak: "break-word",
+                              lineHeight: 1.4,
+                              color: profileVisuals[msg.username]?.isVip ? undefined : (profileVisuals[msg.username]?.textColor ? `#${profileVisuals[msg.username].textColor}` : "#111"),
+                              fontWeight: profileVisuals[msg.username]?.boldText ? 700 : 400,
+                            }}>
                             {msg.text.split(/(@[\w\u00C0-\u024F\u0400-\u04FFğüşöçıİĞÜŞÖÇ]+)/g).map((part, pi) =>
                               /^@/.test(part) ? (
                                 <span key={pi} className="at-mention">{part}</span>
@@ -1700,22 +1730,40 @@ export default function ChatPage() {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,video/mp4,video/webm"
                     style={{ display: "none" }}
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       e.target.value = "";
                       if (!file || !isLoggedIn) return;
+                      // Client-side 1-minute video duration cap (VIP feature requirement)
+                      if (file.type.startsWith("video/")) {
+                        const duration = await new Promise<number>((resolve) => {
+                          const v = document.createElement("video");
+                          v.preload = "metadata";
+                          v.onloadedmetadata = () => resolve(v.duration || 0);
+                          v.onerror = () => resolve(0);
+                          v.src = URL.createObjectURL(file);
+                        });
+                        if (duration > 61) {
+                          alert("Video en fazla 1 dakika olabilir.");
+                          return;
+                        }
+                      }
                       setIsUploadingPhoto(true);
                       try {
                         const form = new FormData();
                         form.append("image", file);
-                        const res = await fetch("/api/upload", { method: "POST", body: form });
-                        if (!res.ok) throw new Error("upload failed");
-                        const { url } = await res.json() as { url: string };
-                        await sendMessage.mutateAsync({ data: { username, text: `__img__:${url}`, room: activeRoom } });
-                      } catch {
-                        alert("Fotoğraf yüklenemedi. Lütfen tekrar deneyin.");
+                        const res = await fetch("/api/upload", { method: "POST", credentials: "include", body: form });
+                        if (!res.ok) {
+                          const err = await res.json().catch(() => ({})) as { error?: string };
+                          throw new Error(err.error ?? "upload failed");
+                        }
+                        const { url, mime } = await res.json() as { url: string; mime?: string };
+                        const marker = (mime ?? file.type).startsWith("video/") ? "__vid__" : "__img__";
+                        await sendMessage.mutateAsync({ data: { username, text: `${marker}:${url}`, room: activeRoom } });
+                      } catch (err) {
+                        alert(err instanceof Error ? err.message : "Dosya yüklenemedi. Lütfen tekrar deneyin.");
                       } finally {
                         setIsUploadingPhoto(false);
                       }
@@ -1880,22 +1928,38 @@ export default function ChatPage() {
                         onMouseLeave={(e) => (e.currentTarget.style.background = "")}
                       >
                         <StatusIcon status={(user as User).status ?? "online"} size={16} />
-                        <span style={{
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "normal",
-                          wordBreak: "break-word",
-                          color: isOwn ? "#2e7d32" : (profileVisuals[user.username]?.nickColor ? `#${profileVisuals[user.username].nickColor}` : "#111"),
-                          fontWeight: isOwn ? 700 : (profileVisuals[user.username]?.boldNick ? 700 : 400),
-                          flex: 1,
-                          minWidth: 0,
-                          fontSize: "11px",
-                          lineHeight: 1.3,
-                        }}>
-                          {user.username}
-                          {((user as User).role === "moderator" || profileVisuals[user.username]?.role === "moderator") && <span style={{ marginLeft: "3px", fontSize: "11px" }}>👤</span>}
-                          {((user as User).role === "administrator" || profileVisuals[user.username]?.role === "administrator") && <span style={{ marginLeft: "3px", fontSize: "11px" }}>👑</span>}
-                        </span>
+                        {(() => {
+                          const vis = profileVisuals[user.username];
+                          const role = (user as User).role ?? vis?.role ?? "user";
+                          const isVip = vis?.isVip ?? (user as User & { isVip?: boolean }).isVip ?? false;
+                          const nameNode = (
+                            <span
+                              className={isVip ? "vip-nick-gold" : undefined}
+                              style={{
+                                color: isVip ? undefined : (isOwn ? "#2e7d32" : (vis?.nickColor ? `#${vis.nickColor}` : "#111")),
+                                fontWeight: isVip ? 800 : (isOwn ? 700 : (vis?.boldNick ? 700 : 400)),
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                wordBreak: "break-word",
+                              }}
+                            >
+                              {user.username}
+                            </span>
+                          );
+                          return (
+                            <span style={{
+                              flex: 1, minWidth: 0, fontSize: "11px", lineHeight: 1.3,
+                              display: "inline-flex", alignItems: "center", gap: 3,
+                              overflow: "hidden",
+                            }}>
+                              {isVip ? <span className="vip-nick-frame">{nameNode}</span> : nameNode}
+                              {isVip && <img src="/vip-logo.png" className="vip-logo-glow" alt="VIP" width={14} height={14} loading="lazy" />}
+                              {role === "moderator" && <span style={{ fontSize: "11px" }}>👤</span>}
+                              {role === "administrator" && <span style={{ fontSize: "11px" }}>👑</span>}
+                            </span>
+                          );
+                        })()}
                       </div>
                     );
                   })

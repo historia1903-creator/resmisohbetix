@@ -20,7 +20,7 @@ function getClientIp(req: Request): string {
   return req.ip ?? "unknown";
 }
 
-// Broadcast online users with their role (joins usersTable for role)
+// Broadcast online users with their role + VIP status (joins usersTable)
 export async function broadcastUsersWithRoles() {
   const rows = await db
     .select({
@@ -29,10 +29,13 @@ export async function broadcastUsersWithRoles() {
       joinedAt: onlineUsersTable.joinedAt,
       status: onlineUsersTable.status,
       role: usersTable.role,
+      isVip: usersTable.isVip,
+      vipExpiresAt: usersTable.vipExpiresAt,
     })
     .from(onlineUsersTable)
     .leftJoin(usersTable, eq(onlineUsersTable.username, usersTable.username));
 
+  const now = Date.now();
   broadcastMessage({
     type: "users",
     data: rows.map((r) => ({
@@ -41,6 +44,7 @@ export async function broadcastUsersWithRoles() {
       joinedAt: r.joinedAt.toISOString(),
       status: r.status ?? "online",
       role: r.role ?? "user",
+      isVip: r.isVip === 1 && (!r.vipExpiresAt || r.vipExpiresAt.getTime() > now),
     })),
   });
 }
@@ -113,17 +117,24 @@ router.get("/users/online", async (_req, res) => {
       joinedAt: onlineUsersTable.joinedAt,
       status: onlineUsersTable.status,
       role: usersTable.role,
+      isVip: usersTable.isVip,
+      vipExpiresAt: usersTable.vipExpiresAt,
     })
     .from(onlineUsersTable)
     .leftJoin(usersTable, eq(onlineUsersTable.username, usersTable.username));
+  const now = Date.now();
   res.json(rows.map((u) => ({
     id: u.id,
     username: u.username,
     joinedAt: u.joinedAt.toISOString(),
     status: u.status ?? "online",
     role: u.role ?? "user",
+    isVip: u.isVip === 1 && (!u.vipExpiresAt || u.vipExpiresAt.getTime() > now),
   })));
 });
+
+// GET /api/users/online — re-fetch with VIP flag (legacy endpoint kept compatible above)
+
 
 router.post("/users/join", async (req, res) => {
   const parsed = JoinChatBody.safeParse(req.body);
