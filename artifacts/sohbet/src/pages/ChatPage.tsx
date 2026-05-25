@@ -10,7 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import { MembersModal } from "@/components/MembersModal";
-import { YouTubePanel } from "@/components/YouTubePanel";
+import { YouTubePanel, type YtItem } from "@/components/YouTubePanel";
 import AdminModal from "@/components/AdminModal";
 import LoginModal from "@/components/LoginModal";
 import MenuDrawer from "@/components/MenuDrawer";
@@ -288,6 +288,7 @@ export default function ChatPage() {
   const [showBlockList, setShowBlockList] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [showYoutube, setShowYoutube] = useState(false);
+  const [currentYtVideo, setCurrentYtVideo] = useState<YtItem | null>(null);
   const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
   const [isLoggedInView, setIsLoggedInView] = useState(
     () => !!(getStoredSession().sessionId && getStoredSession().username)
@@ -2125,8 +2126,17 @@ export default function ChatPage() {
       {/* ── Üyeler / Members modal ── */}
       {showMembers && <MembersModal onClose={() => setShowMembers(false)} />}
 
-      {/* ── YouTube panel ── */}
-      {showYoutube && <YouTubePanel onClose={() => setShowYoutube(false)} />}
+      {/* ── YouTube panel (persistent so video keeps playing while panel closed) ── */}
+      {(showYoutube || currentYtVideo) && (
+        <YouTubePanel
+          open={showYoutube}
+          currentVideo={currentYtVideo}
+          onClosePanel={() => setShowYoutube(false)}
+          onPlay={(v) => setCurrentYtVideo(v)}
+          onStop={() => setCurrentYtVideo(null)}
+          onExpand={() => setShowYoutube(true)}
+        />
+      )}
 
       {showBlockList && (
         <>
