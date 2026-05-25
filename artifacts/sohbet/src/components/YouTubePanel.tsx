@@ -117,7 +117,7 @@ export function YouTubePanel({ open, currentVideo, onClosePanel, onPlay, onStop,
           width: "100%",
           aspectRatio: "16 / 9",
           maxHeight: "50vh",
-          zIndex: 4002,
+          zIndex: 6002,
           background: "black",
         }
       : {
@@ -127,7 +127,7 @@ export function YouTubePanel({ open, currentVideo, onClosePanel, onPlay, onStop,
           right: "10px",
           width: "min(280px, 75vw)",
           aspectRatio: "16 / 9",
-          zIndex: 3500,
+          zIndex: 5800,
           background: "black",
           borderRadius: "8px",
           overflow: "hidden",
@@ -159,7 +159,7 @@ export function YouTubePanel({ open, currentVideo, onClosePanel, onPlay, onStop,
             bottom: "70px",
             right: "10px",
             width: "min(280px, 75vw)",
-            zIndex: 3501,
+            zIndex: 5801,
             pointerEvents: "none", // chrome buttons get their own pointerEvents
           }}
         >
@@ -223,7 +223,7 @@ export function YouTubePanel({ open, currentVideo, onClosePanel, onPlay, onStop,
       {/* ── Full panel UI ── */}
       {open && (
         <div style={{
-          position: "fixed", inset: 0, zIndex: 4000,
+          position: "fixed", inset: 0, zIndex: 6000,
           display: "flex", flexDirection: "column",
           background: "#0f0f0f",
         }}>

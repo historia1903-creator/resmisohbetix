@@ -13,6 +13,7 @@ import { MembersModal } from "@/components/MembersModal";
 import { YouTubePanel, type YtItem } from "@/components/YouTubePanel";
 import { RoomsPanel } from "@/components/rooms/RoomsPanel";
 import { RoomView } from "@/components/rooms/RoomView";
+import { CinemaRoom } from "@/components/CinemaRoom";
 import type { RoomMember } from "@/components/rooms/types";
 import AdminModal from "@/components/AdminModal";
 import LoginModal from "@/components/LoginModal";
@@ -291,6 +292,7 @@ export default function ChatPage() {
   const [showBlockList, setShowBlockList] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [showYoutube, setShowYoutube] = useState(false);
+  const [showCinema, setShowCinema] = useState(false);
   const [currentYtVideo, setCurrentYtVideo] = useState<YtItem | null>(null);
   // ── Voice/Video rooms state ──
   const [roomsPanelKind, setRoomsPanelKind] = useState<"voice" | "video" | null>(null);
@@ -1101,10 +1103,10 @@ export default function ChatPage() {
               >
                 Üyeler
               </button>
-              {/* YouTube button */}
+              {/* YouTube / Sinema Modu button */}
               <button
-                onClick={() => setShowYoutube(true)}
-                title="YouTube"
+                onClick={() => setShowCinema(true)}
+                title="🎬 Sinema Modu — YouTube Birlikte İzle"
                 style={{
                   display: "flex", alignItems: "center", justifyContent: "center",
                   background: "#ff0000", border: "none", borderRadius: "4px",
@@ -2297,8 +2299,27 @@ export default function ChatPage() {
         />
       )}
 
-      {/* ── YouTube panel (persistent so video keeps playing while panel closed) ── */}
-      {(showYoutube || currentYtVideo) && (
+      {/* ── Cinema Room (watch party) ── */}
+      {showCinema && username && (
+        <CinemaRoom
+          myUsername={username}
+          onlineUsers={(onlineUsers as User[]).map((u) => ({ id: String(u.id), username: u.username, status: u.status }))}
+          messages={(messages as Msg[]).map((m) => ({ id: m.id, username: m.username, text: m.text, timestamp: m.createdAt }))}
+          profileVisuals={profileVisuals}
+          currentVideo={currentYtVideo}
+          onPickVideo={() => setShowYoutube(true)}
+          onStopVideo={() => setCurrentYtVideo(null)}
+          onSendMessage={(text) => {
+            if (!username) return;
+            sendMessage.mutate({ data: { username, text, room: activeRoom } });
+          }}
+          onClose={() => setShowCinema(false)}
+        />
+      )}
+
+      {/* ── YouTube panel (persistent so video keeps playing while panel closed).
+              When cinema is open it owns the iframe, so only render the panel for search. ── */}
+      {(showYoutube || (currentYtVideo && !showCinema)) && (
         <YouTubePanel
           open={showYoutube}
           currentVideo={currentYtVideo}
