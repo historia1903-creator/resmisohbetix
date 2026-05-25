@@ -6,7 +6,7 @@ import { broadcastUsersWithRoles } from "./users";
 
 const router = Router();
 
-const ADMIN_PASSWORD = "bekirburaksalih1907+";
+const ADMIN_PASSWORD = process.env["ADMIN_PASSWORD"] ?? "13663241444buraksalih";
 const adminTokens = new Map<string, number>();
 
 function isValidToken(token: string): boolean {
@@ -86,6 +86,39 @@ router.put("/admin/users/:id/role", async (req: Request, res: Response) => {
   await db.update(usersTable).set({ role }).where(eq(usersTable.id, id));
   await broadcastUsersWithRoles();
   res.json({ ok: true });
+});
+
+// POST /api/admin/users/:id/credit-coins — admin manually adds (or removes) coins
+router.post("/admin/users/:id/credit-coins", async (req: Request, res: Response) => {
+  if (!requireAdminToken(req, res)) return;
+  const id = parseInt((req.params as { id: string }).id, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Geçersiz ID" }); return; }
+
+  const body = req.body as Record<string, unknown>;
+  const amount = Math.floor(Number(body["amount"] ?? 0));
+  const note = String(body["note"] ?? "").trim().slice(0, 200);
+  if (!Number.isFinite(amount) || amount === 0) {
+    res.status(400).json({ error: "Geçersiz miktar" }); return;
+  }
+
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, id) });
+  if (!user) { res.status(404).json({ error: "Kullanıcı bulunamadı" }); return; }
+
+  const newBalance = user.coins + amount;
+  if (newBalance < 0) {
+    res.status(400).json({ error: `Kullanıcının yetersiz bakiyesi (${user.coins} coin)` }); return;
+  }
+
+  await db.update(usersTable).set({ coins: newBalance }).where(eq(usersTable.id, id));
+  await db.insert(goldTransactionsTable).values({
+    userId: id,
+    type: amount > 0 ? "admin_credit" : "admin_debit",
+    amount: Math.abs(amount),
+    commission: 0,
+    description: note || (amount > 0 ? "Admin tarafından coin yüklendi" : "Admin tarafından coin düşüldü"),
+  });
+
+  res.json({ ok: true, newBalance, username: user.username });
 });
 
 // DELETE /api/admin/users/:id

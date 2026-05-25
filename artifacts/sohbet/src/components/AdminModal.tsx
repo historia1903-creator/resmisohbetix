@@ -158,6 +158,27 @@ export default function AdminModal({ onClose }: Props) {
     setBans((prev) => prev.filter((b) => b.id !== id));
   };
 
+  const handleCreditCoins = async (user: AdminUser) => {
+    const raw = prompt(
+      `${user.username} kullanıcısına yüklenecek coin miktarını girin.\n(Düşürmek için negatif sayı yazın, örn: -50)`,
+      "100"
+    );
+    if (raw === null) return;
+    const amount = Math.floor(Number(raw));
+    if (!Number.isFinite(amount) || amount === 0) { alert("Geçersiz miktar."); return; }
+    const note = prompt("Açıklama (opsiyonel):", amount > 0 ? "Admin tarafından yüklendi" : "Admin tarafından düşüldü") ?? "";
+    if (!confirm(`${user.username} kullanıcısına ${amount > 0 ? "+" : ""}${amount} coin uygulanacak. Onaylıyor musunuz?`)) return;
+    try {
+      const r = await fetch(`${BASE}api/admin/users/${user.id}/credit-coins?token=${token}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount, note }),
+      });
+      const data = await r.json() as { ok?: boolean; newBalance?: number; error?: string };
+      if (!r.ok || !data.ok) { alert(data.error ?? "Bir hata oluştu."); return; }
+      alert(`✅ Başarılı. ${user.username} yeni bakiye: 🪙 ${data.newBalance}`);
+    } catch { alert("Bağlantı hatası."); }
+  };
+
   const handleRoleChange = async (userId: number, role: string) => {
     setRoleUpdating((prev) => new Set([...prev, userId]));
     try {
@@ -387,14 +408,14 @@ export default function AdminModal({ onClose }: Props) {
                 <thead>
                   <tr style={{ borderBottom: "2px solid #ddd", background: "#fafafa" }}>
                     <th style={{ padding: "8px", textAlign: "left", width: "30px" }}><input type="checkbox" checked={selected.size === users.length && users.length > 0} onChange={toggleAll} /></th>
-                    {["Nick","Registration","Last enter","Group","Account"].map((h) => (
+                    {["Nick","Registration","Last enter","Group","Account","Coin"].map((h) => (
                       <th key={h} style={{ padding: "8px", textAlign: "left", fontWeight: 600, color: "#333" }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {loading && <tr><td colSpan={6} style={{ padding: "20px", textAlign: "center", color: "#888" }}>Yükleniyor…</td></tr>}
-                  {!loading && users.length === 0 && <tr><td colSpan={6} style={{ padding: "20px", textAlign: "center", color: "#888" }}>Kullanıcı bulunamadı.</td></tr>}
+                  {loading && <tr><td colSpan={7} style={{ padding: "20px", textAlign: "center", color: "#888" }}>Yükleniyor…</td></tr>}
+                  {!loading && users.length === 0 && <tr><td colSpan={7} style={{ padding: "20px", textAlign: "center", color: "#888" }}>Kullanıcı bulunamadı.</td></tr>}
                   {!loading && users.map((user, i) => {
                     const regDt = fmtDate(user.createdAt);
                     const lastDt = fmtDate(user.lastLogin);
@@ -422,6 +443,22 @@ export default function AdminModal({ onClose }: Props) {
                           </div>
                           <div style={{ color: "#888" }}>id: {user.googleId?.slice(0, 10)}…</div>
                           {user.email && <div style={{ color: "#888", wordBreak: "break-all" }}>{user.email}</div>}
+                        </td>
+                        <td style={{ padding: "10px 8px", verticalAlign: "top", minWidth: "120px" }}>
+                          <button
+                            onClick={() => void handleCreditCoins(user)}
+                            disabled={!user.googleId}
+                            title={user.googleId ? "Bu kullanıcıya coin yükle / düş" : "Yalnızca Google ile giriş yapan kullanıcılara coin yüklenebilir"}
+                            style={{
+                              background: user.googleId ? "linear-gradient(135deg, #f9a825, #e67e00)" : "#ddd",
+                              color: "white", border: "none", borderRadius: "6px",
+                              padding: "7px 12px", fontSize: "12px", fontWeight: 700,
+                              cursor: user.googleId ? "pointer" : "not-allowed",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            🪙 Coin Yükle
+                          </button>
                         </td>
                       </tr>
                     );
