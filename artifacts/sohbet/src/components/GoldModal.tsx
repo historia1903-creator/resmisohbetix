@@ -1,4 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import coinPackImg from "@assets/file_00000000f7447246b9d2e92a71498a19_1779745688024.png";
+
+interface CardPackage {
+  id: string;
+  coins: number;
+  priceTRY: number;
+  label: string;
+  popular?: boolean;
+}
+const CARD_PACKAGES: readonly CardPackage[] = [
+  { id: "starter",  coins: 80,   priceTRY: 79.99,   label: "Başlangıç" },
+  { id: "standard", coins: 250,  priceTRY: 249.99,  label: "Standart", popular: true },
+  { id: "premium",  coins: 2500, priceTRY: 2499.99, label: "Premium" },
+];
 
 interface GoldModalProps {
   onClose: () => void;
@@ -150,7 +164,8 @@ export default function GoldModal({ onClose }: GoldModalProps) {
 
   // Buy state
   const [buyGoldAmount, setBuyGoldAmount] = useState<number>(200);
-  const [paymentMethod, setPaymentMethod] = useState<"havale" | "other">("havale");
+  const [paymentMethod, setPaymentMethod] = useState<"havale" | "card" | "other">("havale");
+  const [cardMsg, setCardMsg] = useState<string>("");
   const [buyStep, setBuyStep] = useState<BuyStep>("select");
   const [buyMsg, setBuyMsg] = useState("");
   const [buyLoading, setBuyLoading] = useState(false);
@@ -352,31 +367,134 @@ export default function GoldModal({ onClose }: GoldModalProps) {
               {buyStep === "select" && (
                 <>
                   <div style={{ fontSize: "17px", fontWeight: 600, color: "#222", marginBottom: "18px" }}>{t.paymentMethod}</div>
-                  <div style={{ display: "flex", gap: "16px", marginBottom: "20px" }}>
-                    {(["havale", "other"] as const).map((m) => (
-                      <button key={m} onClick={() => setPaymentMethod(m)} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "10px 18px", borderRadius: "6px", cursor: "pointer", border: paymentMethod === m ? `2px solid ${blue}` : "1.5px solid #ccc", background: paymentMethod === m ? "#e8f0fe" : "white", color: m === "havale" ? blue : "#555", fontWeight: m === "havale" ? 500 : 400, fontSize: "15px" }}>
-                        {m === "havale"
-                          ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={blue} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-                          : <span style={{ letterSpacing: "2px", fontSize: "12px" }}>•••</span>
-                        }
-                        {m === "havale" ? t.havaleEft : t.other}
-                      </button>
-                    ))}
+                  <div style={{ display: "flex", gap: "10px", marginBottom: "20px", flexWrap: "wrap" }}>
+                    {(["havale", "card", "other"] as const).map((m) => {
+                      const active = paymentMethod === m;
+                      const icon = m === "havale" ? "🏦" : m === "card" ? "💳" : "•••";
+                      const label = m === "havale" ? t.havaleEft : m === "card" ? "Kredi Kartı" : t.other;
+                      return (
+                        <button
+                          key={m}
+                          onClick={() => { setPaymentMethod(m); setCardMsg(""); }}
+                          style={{
+                            display: "flex", alignItems: "center", gap: "8px",
+                            padding: "10px 16px", borderRadius: "8px", cursor: "pointer",
+                            border: active ? `2px solid ${blue}` : "1.5px solid #ccc",
+                            background: active ? "#e8f0fe" : "white",
+                            color: active ? blue : "#555",
+                            fontWeight: active ? 600 : 500, fontSize: "14px",
+                          }}
+                        >
+                          <span style={{ fontSize: "16px" }}>{icon}</span>
+                          {label}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "20px" }}>
+
+                  {/* ── KREDİ KARTI: 3 paket ── */}
+                  {paymentMethod === "card" ? (
                     <div>
-                      <label style={{ ...lbl, marginBottom: "4px" }}>Altın Miktarı</label>
-                      <input type="number" min={1} value={buyGoldAmount} onChange={(e) => setBuyGoldAmount(Math.max(1, Math.floor(Number(e.target.value) || 1)))} style={{ width: "100px", padding: "10px 12px", border: "1.5px solid #ccc", borderRadius: "6px", fontSize: "16px", outline: "none" }} />
+                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#222", marginBottom: "6px" }}>
+                        💳 Coin Paketleri
+                      </div>
+                      <div style={{ fontSize: "13px", color: "#666", marginBottom: "18px" }}>
+                        1 Coin = 1 TL · Size uygun paketi seçin
+                      </div>
+                      <div style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                        gap: "14px",
+                      }}>
+                        {CARD_PACKAGES.map((pkg) => (
+                          <div key={pkg.id} style={{
+                            position: "relative",
+                            border: "2px solid " + (pkg.popular ? "#f9a825" : "#e0e0e0"),
+                            borderRadius: "14px",
+                            padding: "16px 14px 14px",
+                            background: pkg.popular
+                              ? "linear-gradient(180deg, #fffde7, #fff)"
+                              : "white",
+                            display: "flex", flexDirection: "column", alignItems: "center",
+                            boxShadow: pkg.popular
+                              ? "0 6px 18px rgba(249,168,37,0.25)"
+                              : "0 2px 8px rgba(0,0,0,0.06)",
+                          }}>
+                            {pkg.popular && (
+                              <div style={{
+                                position: "absolute", top: "-10px", right: "12px",
+                                background: "#f9a825", color: "white",
+                                fontSize: "10px", fontWeight: 800,
+                                padding: "3px 10px", borderRadius: "10px",
+                                letterSpacing: "0.5px",
+                              }}>
+                                EN POPÜLER
+                              </div>
+                            )}
+                            <img
+                              src={coinPackImg}
+                              alt={pkg.label}
+                              style={{
+                                width: "100%", maxWidth: "150px", height: "auto",
+                                objectFit: "contain", marginBottom: "10px",
+                              }}
+                            />
+                            <div style={{ fontSize: "13px", color: "#888", fontWeight: 600, marginBottom: "2px" }}>
+                              {pkg.label}
+                            </div>
+                            <div style={{ fontSize: "22px", fontWeight: 800, color: "#e67e00", marginBottom: "2px" }}>
+                              🪙 {pkg.coins}
+                            </div>
+                            <div style={{ fontSize: "13px", color: "#444", marginBottom: "12px" }}>
+                              {pkg.priceTRY.toFixed(2)} TL
+                            </div>
+                            <button
+                              onClick={() => setCardMsg(
+                                `💳 Kredi kartı ile ödeme yakında aktif olacak.\nŞu an için Havale/EFT yöntemini kullanarak ${pkg.coins} altın (${pkg.priceTRY.toFixed(2)} TL) satın alabilirsiniz.`
+                              )}
+                              style={{
+                                width: "100%",
+                                background: "linear-gradient(135deg, #34a853, #1e8e3e)",
+                                color: "white", border: "none",
+                                padding: "10px", borderRadius: "8px",
+                                cursor: "pointer", fontSize: "14px", fontWeight: 700,
+                                boxShadow: "0 3px 8px rgba(52,168,83,0.3)",
+                              }}
+                            >
+                              Satın Al
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      {cardMsg && (
+                        <div style={{
+                          marginTop: "16px", padding: "12px 16px",
+                          background: "#fff3e0", border: "1.5px solid #ffb74d",
+                          borderRadius: "8px", fontSize: "13px", color: "#5d4037",
+                          lineHeight: 1.5, whiteSpace: "pre-line",
+                        }}>
+                          {cardMsg}
+                        </div>
+                      )}
                     </div>
-                    <div style={{ paddingTop: "18px", fontSize: "20px", color: "#aaa" }}>=</div>
-                    <div style={{ paddingTop: "18px" }}>
-                      <span style={{ fontSize: "17px", fontWeight: 700, color: "#e67e00" }}>{tryPrice} TRY</span>
-                    </div>
-                  </div>
-                  <button onClick={handlePayClick} disabled={buyLoading} style={{ background: "#34a853", color: "white", border: "none", borderRadius: "6px", padding: "12px 36px", fontSize: "16px", fontWeight: 600, cursor: "pointer" }}>
-                    {buyLoading ? "..." : t.pay}
-                  </button>
-                  {buyMsg && <div style={{ marginTop: "14px", padding: "12px 16px", background: "#e8f4fc", borderRadius: "6px", fontSize: "14px", color: "#333", lineHeight: 1.5 }}>{buyMsg}</div>}
+                  ) : (
+                    <>
+                      <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "20px" }}>
+                        <div>
+                          <label style={{ ...lbl, marginBottom: "4px" }}>Altın Miktarı</label>
+                          <input type="number" min={1} value={buyGoldAmount} onChange={(e) => setBuyGoldAmount(Math.max(1, Math.floor(Number(e.target.value) || 1)))} style={{ width: "100px", padding: "10px 12px", border: "1.5px solid #ccc", borderRadius: "6px", fontSize: "16px", outline: "none" }} />
+                        </div>
+                        <div style={{ paddingTop: "18px", fontSize: "20px", color: "#aaa" }}>=</div>
+                        <div style={{ paddingTop: "18px" }}>
+                          <span style={{ fontSize: "17px", fontWeight: 700, color: "#e67e00" }}>{tryPrice} TRY</span>
+                        </div>
+                      </div>
+                      <button onClick={handlePayClick} disabled={buyLoading} style={{ background: "#34a853", color: "white", border: "none", borderRadius: "6px", padding: "12px 36px", fontSize: "16px", fontWeight: 600, cursor: "pointer" }}>
+                        {buyLoading ? "..." : t.pay}
+                      </button>
+                      {buyMsg && <div style={{ marginTop: "14px", padding: "12px 16px", background: "#e8f4fc", borderRadius: "6px", fontSize: "14px", color: "#333", lineHeight: 1.5 }}>{buyMsg}</div>}
+                    </>
+                  )}
                 </>
               )}
 
