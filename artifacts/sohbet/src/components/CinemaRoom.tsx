@@ -320,12 +320,9 @@ export function CinemaRoom({
     const sz   = isMobile ? SEAT_MB : SEAT_PC;
 
     if (occ) {
-      return (
-        <button onClick={() => takeSeat(num)} title={occ} style={{
-          background: "none", border: "none", cursor: isMe ? "pointer" : "default",
-          display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-          padding: 0, minWidth: 0, flexShrink: 0,
-        }}>
+      // Occupied by me → clickable to leave; occupied by others → display only
+      const inner = (
+        <>
           <div style={{
             position: "relative", width: sz, height: sz, borderRadius: "50%",
             border: `2px solid ${isMe ? ACCENT2 : "rgba(124,58,237,0.5)"}`,
@@ -355,24 +352,37 @@ export function CinemaRoom({
               maxWidth: SEAT_PC, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap",
             }}>{occ.length > 6 ? occ.slice(0,5)+"…" : occ}</span>
           )}
-        </button>
+        </>
+      );
+
+      if (isMe) {
+        return (
+          <button onClick={sitOrLeave} title="Kalkmak için tıkla" style={{
+            background: "none", border: "none", cursor: "pointer",
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+            padding: 0, minWidth: 0, flexShrink: 0,
+          }}>{inner}</button>
+        );
+      }
+      return (
+        <div title={occ} style={{
+          background: "none",
+          display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+          padding: 0, minWidth: 0, flexShrink: 0,
+        }}>{inner}</div>
       );
     }
 
+    // Empty seat — display only (no click; seats are auto-assigned on join)
     return (
-      <button onClick={() => takeSeat(num)} title={`Koltuk ${num}`} style={{
+      <div title={`Koltuk ${num} — boş`} style={{
         width: sz, height: sz, borderRadius: "50%",
-        border: `1.5px solid rgba(124,58,237,0.28)`,
-        background: "rgba(124,58,237,0.05)",
-        cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
-        fontSize: isMobile ? 10 : 11, color: FAINT, fontWeight: 600,
-        transition: "all .15s", flexShrink: 0,
-      }}
-      onTouchStart={e => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(124,58,237,0.22)"; }}
-      onTouchEnd={e =>   { (e.currentTarget as HTMLButtonElement).style.background = "rgba(124,58,237,0.05)"; }}
-      onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(124,58,237,0.18)"; (e.currentTarget as HTMLButtonElement).style.color = DIM; }}
-      onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(124,58,237,0.05)"; (e.currentTarget as HTMLButtonElement).style.color = FAINT; }}
-      >{num}</button>
+        border: `1.5px solid rgba(124,58,237,0.22)`,
+        background: "rgba(124,58,237,0.04)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        fontSize: isMobile ? 10 : 11, color: "rgba(139,92,246,0.35)", fontWeight: 600,
+        flexShrink: 0,
+      }}>{num}</div>
     );
   };
 
@@ -470,7 +480,7 @@ export function CinemaRoom({
       background: "linear-gradient(to bottom,rgba(13,4,24,0.5),rgba(26,7,53,0.35))",
     }}>
       <div style={{ textAlign:"center", color: DIM, fontSize: 11, padding: "2px 0 0" }}>
-        Oturmak için bir koltuğa tıkla ⌄
+        Koltuklar katılım sırasına göre otomatik atanır
       </div>
 
       {rows.map((row, ri) => (
@@ -534,7 +544,7 @@ export function CinemaRoom({
 
       <div style={{ flex: 1 }} />
 
-      {/* Otur */}
+      {/* Koltuk */}
       <button onClick={sitOrLeave} style={{
         background: mySeatNum !== null ? "rgba(219,39,119,0.18)" : `linear-gradient(135deg,${ACCENT},#5b21b6)`,
         border: mySeatNum !== null ? `1px solid ${ROSE}` : "none",
@@ -544,7 +554,7 @@ export function CinemaRoom({
         display:"flex", alignItems:"center", gap: 5, whiteSpace:"nowrap",
       }}>
         <span>🛋️</span>
-        <span>{mySeatNum !== null ? `${mySeatNum}. Koltuk` : "Otur"}</span>
+        <span>{mySeatNum !== null ? `${mySeatNum}. Koltuk — Kalk` : "Koltuk Al"}</span>
       </button>
 
       {/* Söz Al */}

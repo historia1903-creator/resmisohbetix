@@ -215,6 +215,13 @@ export function initWebSocket(server: Server) {
       if (type === "cinema_join") {
         const wasAlreadyMember = cinemaMembers.has(fromUser);
         cinemaMembers.add(fromUser);
+        // Auto-assign next free seat (1→30) if the user has no seat yet
+        const alreadySeated = [...cinemaSeats.values()].includes(fromUser);
+        if (!alreadySeated) {
+          for (let n = 1; n <= 30; n++) {
+            if (!cinemaSeats.has(n)) { cinemaSeats.set(n, fromUser); break; }
+          }
+        }
         // Always send full state to the joining user (idempotent — also covers re-joins after reconnect)
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "cinema_state", ...getCinemaState() }));
