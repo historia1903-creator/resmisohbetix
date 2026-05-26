@@ -298,6 +298,7 @@ export default function ChatPage() {
   const [cinemaMessages, setCinemaMessages] = useState<CinemaMsg[]>([]);
   const cinemaMsgIdRef = useRef(0);
   const [lastCinemaReaction, setLastCinemaReaction] = useState<{ emoji: string; username: string; id: number } | null>(null);
+  const [lastCinemaControl, setLastCinemaControl] = useState<{ action: string; currentTime: number; isPlaying: boolean; id: number } | null>(null);
   // ── Voice/Video rooms state ──
   const [roomsPanelKind, setRoomsPanelKind] = useState<"voice" | "video" | null>(null);
   const [roomsRefreshSignal, setRoomsRefreshSignal] = useState(0);
@@ -696,9 +697,16 @@ export default function ChatPage() {
           } else if (payload.type === "voice-rooms-changed") {
             setRoomsRefreshSignal((n) => n + 1);
           } else if (payload.type === "cinema_state") {
-            const cs = payload as { members: string[]; seats: Record<string, string>; video: { videoId: string; title: string } | null; hands: string[]; granted: string[] };
+            const cs = payload as { members: string[]; seats: Record<string, string>; video: { videoId: string; title: string } | null; videoPlayback: { isPlaying: boolean; currentTime: number } | null; hands: string[]; granted: string[] };
             setCinemaState({ members: cs.members, seats: cs.seats, video: cs.video, hands: cs.hands, granted: cs.granted });
             if (cs.video) setCurrentYtVideo(cs.video as YtItem);
+            // Sync video position for late-joiners and reconnects
+            if (cs.videoPlayback) {
+              setLastCinemaControl({ action: cs.videoPlayback.isPlaying ? "play" : "seek", currentTime: cs.videoPlayback.currentTime, isPlaying: cs.videoPlayback.isPlaying, id: Date.now() + Math.random() });
+            }
+          } else if (payload.type === "cinema_control") {
+            const cc = payload as { action: string; currentTime: number; isPlaying: boolean };
+            setLastCinemaControl({ ...cc, id: Date.now() + Math.random() });
           } else if (payload.type === "cinema_event") {
             const ev = payload as { event: string; username: string; state: CinemaState };
             setCinemaState(ev.state);
@@ -2500,6 +2508,7 @@ export default function ChatPage() {
           onPickVideo={() => setShowYoutube(true)}
           onClose={() => setShowCinema(false)}
           lastCinemaReaction={lastCinemaReaction}
+          lastCinemaControl={lastCinemaControl}
           onlineUsernames={(onlineUsers as User[]).map(u => u.username)}
         />
       )}

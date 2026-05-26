@@ -15,12 +15,24 @@ interface SocketMeta { username: string | null; }
 const meta = new WeakMap<WebSocket, SocketMeta>();
 
 // ── Cinema room state (ephemeral, in-memory) ─────────────────────
-interface CinemaVideoState { videoId: string; title: string; }
+interface CinemaVideoState {
+  videoId: string;
+  title: string;
+  isPlaying: boolean;
+  startedAt: number;      // Date.now() when play was last pressed
+  offsetAtStart: number;  // seconds position when play was pressed (or current pause position)
+}
 const cinemaMembers = new Set<string>();
 const cinemaSeats = new Map<number, string>(); // seatNum (1-30) -> username
 let cinemaVideo: CinemaVideoState | null = null;
 const cinemaHands = new Set<string>();
 const cinemaGranted = new Set<string>();
+
+function getVideoCurrentTime(): number {
+  if (!cinemaVideo) return 0;
+  if (!cinemaVideo.isPlaying) return cinemaVideo.offsetAtStart;
+  return cinemaVideo.offsetAtStart + (Date.now() - cinemaVideo.startedAt) / 1000;
+}
 
 function broadcastCinema(payload: object) {
   const data = JSON.stringify(payload);
@@ -34,7 +46,10 @@ function getCinemaState() {
   return {
     members: Array.from(cinemaMembers),
     seats: Object.fromEntries(cinemaSeats) as Record<string, string>,
-    video: cinemaVideo,
+    video: cinemaVideo ? { videoId: cinemaVideo.videoId, title: cinemaVideo.title } : null,
+    videoPlayback: cinemaVideo
+      ? { isPlaying: cinemaVideo.isPlaying, currentTime: getVideoCurrentTime() }
+      : null,
     hands: Array.from(cinemaHands),
     granted: Array.from(cinemaGranted),
   };
@@ -229,9 +244,33 @@ export function initWebSocket(server: Server) {
           const role = await getUserRole(fromUser);
           if (role !== "administrator" && role !== "moderator") return;
           const videoId = String(msg["videoId"] ?? "").trim();
-          const title = String(msg["title"] ?? "").trim();
-          cinemaVideo = videoId ? { videoId, title } : null;
+          const title   = String(msg["title"]   ?? "").trim();
+          cinemaVideo = videoId
+            ? { videoId, title, isPlaying: false, startedAt: 0, offsetAtStart: 0 }
+            : null;
           broadcastCinema({ type: "cinema_event", event: "video", username: fromUser, state: getCinemaState() });
+        })();
+        return;
+      }
+      if (type === "cinema_control") {
+        void (async () => {
+          const role = await getUserRole(fromUser);
+          if (role !== "administrator" && role !== "moderator") return;
+          if (!cinemaVideo) return;
+          const action      = String(msg["action"] ?? "");
+          const currentTime = Math.max(0, Number(msg["currentTime"] ?? 0));
+          if (action === "play") {
+            cinemaVideo = { ...cinemaVideo, isPlaying: true,  startedAt: Date.now(), offsetAtStart: currentTime };
+          } else if (action === "pause") {
+            cinemaVideo = { ...cinemaVideo, isPlaying: false, offsetAtStart: currentTime };
+          } else if (action === "seek") {
+            if (cinemaVideo.isPlaying) {
+              cinemaVideo = { ...cinemaVideo, startedAt: Date.now(), offsetAtStart: currentTime };
+            } else {
+              cinemaVideo = { ...cinemaVideo, offsetAtStart: currentTime };
+            }
+          } else { return; }
+          broadcastCinema({ type: "cinema_control", action, currentTime, isPlaying: cinemaVideo.isPlaying });
         })();
         return;
       }
