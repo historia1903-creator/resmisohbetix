@@ -13,7 +13,7 @@ import { MembersModal } from "@/components/MembersModal";
 import { YouTubePanel, type YtItem } from "@/components/YouTubePanel";
 import { RoomsPanel } from "@/components/rooms/RoomsPanel";
 import { RoomView } from "@/components/rooms/RoomView";
-import { CinemaRoom } from "@/components/CinemaRoom";
+import { CinemaRoom, type CinemaState, type CinemaMsg } from "@/components/CinemaRoom";
 import type { RoomMember } from "@/components/rooms/types";
 import AdminModal from "@/components/AdminModal";
 import LoginModal from "@/components/LoginModal";
@@ -294,6 +294,9 @@ export default function ChatPage() {
   const [showYoutube, setShowYoutube] = useState(false);
   const [showCinema, setShowCinema] = useState(false);
   const [currentYtVideo, setCurrentYtVideo] = useState<YtItem | null>(null);
+  const [cinemaState, setCinemaState] = useState<CinemaState>({ members: [], seats: {}, video: null, hands: [], granted: [] });
+  const [cinemaMessages, setCinemaMessages] = useState<CinemaMsg[]>([]);
+  const cinemaMsgIdRef = useRef(0);
   // ── Voice/Video rooms state ──
   const [roomsPanelKind, setRoomsPanelKind] = useState<"voice" | "video" | null>(null);
   const [roomsRefreshSignal, setRoomsRefreshSignal] = useState(0);
@@ -410,6 +413,27 @@ export default function ChatPage() {
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
   useEffect(() => { privateTabsRef.current = privateTabs; }, [privateTabs]);
   useEffect(() => { usernameRef.current = username; }, [username]);
+
+  // ── Cinema room join/leave via WS ──
+  useEffect(() => {
+    if (!username) return;
+    if (showCinema) {
+      sendWs({ type: "cinema_join" });
+    } else {
+      sendWs({ type: "cinema_leave" });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCinema, username]);
+
+  // ── Sync video to cinema when admin picks one ──
+  useEffect(() => {
+    if (!showCinema || !currentYtVideo || !username) return;
+    const role = profileVisuals[username]?.role ?? "user";
+    if (role === "administrator" || role === "moderator") {
+      sendWs({ type: "cinema_video", videoId: currentYtVideo.videoId, title: currentYtVideo.title });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentYtVideo?.videoId, showCinema]);
 
   // Detect existing Google session (for users who logged in before current page load)
   useEffect(() => {
@@ -633,6 +657,39 @@ export default function ChatPage() {
             }));
           } else if (payload.type === "voice-rooms-changed") {
             setRoomsRefreshSignal((n) => n + 1);
+          } else if (payload.type === "cinema_state") {
+            const cs = payload as { members: string[]; seats: Record<string, string>; video: { videoId: string; title: string } | null; hands: string[]; granted: string[] };
+            setCinemaState({ members: cs.members, seats: cs.seats, video: cs.video, hands: cs.hands, granted: cs.granted });
+            if (cs.video) setCurrentYtVideo(cs.video as YtItem);
+          } else if (payload.type === "cinema_event") {
+            const ev = payload as { event: string; username: string; state: CinemaState };
+            setCinemaState(ev.state);
+            if (ev.event === "video") {
+              if (ev.state.video) setCurrentYtVideo(ev.state.video as unknown as YtItem);
+              else setCurrentYtVideo(null);
+            }
+            if (ev.event === "join") {
+              setCinemaMessages((prev) => [
+                ...prev.slice(-200),
+                { id: ++cinemaMsgIdRef.current, username: ev.username, text: `${ev.username} odaya katıldı`, type: "join" as const, ts: Date.now() },
+              ]);
+            } else if (ev.event === "leave") {
+              setCinemaMessages((prev) => [
+                ...prev.slice(-200),
+                { id: ++cinemaMsgIdRef.current, username: ev.username, text: `${ev.username} odadan ayrıldı`, type: "leave" as const, ts: Date.now() },
+              ]);
+            } else if (ev.event === "grant") {
+              setCinemaMessages((prev) => [
+                ...prev.slice(-200),
+                { id: ++cinemaMsgIdRef.current, username: ev.username, text: `${ev.username} söz hakkı aldı`, type: "grant" as const, ts: Date.now() },
+              ]);
+            }
+          } else if (payload.type === "cinema_chat") {
+            const cm = payload as { username: string; text: string; ts: number };
+            setCinemaMessages((prev) => [
+              ...prev.slice(-200),
+              { id: ++cinemaMsgIdRef.current, username: cm.username, text: cm.text, type: "chat" as const, ts: cm.ts },
+            ]);
           } else if (
             payload.type === "webrtc-signal" ||
             payload.type === "room-member-joined" ||
@@ -2367,16 +2424,13 @@ export default function ChatPage() {
       {showCinema && username && (
         <CinemaRoom
           myUsername={username}
-          onlineUsers={(onlineUsers as User[]).map((u) => ({ id: String(u.id), username: u.username, status: u.status }))}
-          messages={(messages as Msg[]).map((m) => ({ id: m.id, username: m.username, text: m.text, timestamp: m.createdAt }))}
+          myRole={myOwnRole}
           profileVisuals={profileVisuals}
+          cinemaState={cinemaState}
+          cinemaMessages={cinemaMessages}
           currentVideo={currentYtVideo}
+          sendWs={sendWs}
           onPickVideo={() => setShowYoutube(true)}
-          onStopVideo={() => setCurrentYtVideo(null)}
-          onSendMessage={(text) => {
-            if (!username) return;
-            sendMessage.mutate({ data: { username, text, room: activeRoom } });
-          }}
           onClose={() => setShowCinema(false)}
         />
       )}

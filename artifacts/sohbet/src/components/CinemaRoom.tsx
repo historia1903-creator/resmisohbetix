@@ -1,18 +1,5 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import type { YtItem } from "./YouTubePanel";
-
-interface OnlineUser {
-  id: string;
-  username: string;
-  status?: string;
-}
-
-interface ChatMessage {
-  id: number;
-  username: string;
-  text: string;
-  timestamp: string;
-}
 
 interface ProfileVisual {
   nickColor: string;
@@ -24,414 +11,574 @@ interface ProfileVisual {
   role?: string;
 }
 
+export interface CinemaState {
+  members: string[];
+  seats: Record<string, string>;
+  video: { videoId: string; title: string } | null;
+  hands: string[];
+  granted: string[];
+}
+
+export interface CinemaMsg {
+  id: number;
+  username: string;
+  text: string;
+  type: "chat" | "join" | "leave" | "grant" | "hand";
+  ts: number;
+}
+
+type NavItem = "odalar" | "kesfet" | "arkadaslar" | "bildirimler" | "ayarlar";
+
 interface Props {
   myUsername: string;
-  onlineUsers: OnlineUser[];
-  messages: ChatMessage[];
+  myRole: string;
   profileVisuals: Record<string, ProfileVisual>;
+  cinemaState: CinemaState;
+  cinemaMessages: CinemaMsg[];
   currentVideo: YtItem | null;
+  sendWs: (payload: object) => void;
   onPickVideo: () => void;
-  onStopVideo: () => void;
-  onSendMessage: (text: string) => void;
   onClose: () => void;
 }
 
-const COLORS = {
-  bgFar: "#0d0418",
-  bgMid: "#1a0930",
-  bgNear: "#2a0d4d",
-  accent: "#a855f7",
-  accentSoft: "rgba(168,85,247,0.35)",
-  rose: "#ec4899",
-  card: "rgba(30,12,55,0.85)",
-  cardBorder: "rgba(168,85,247,0.25)",
+const C = {
+  bg: "#0d0418",
+  bgMid: "#150826",
+  bgCard: "rgba(20,8,40,0.9)",
+  bgPanel: "rgba(13,4,24,0.95)",
+  accent: "#7c3aed",
+  accentBright: "#a855f7",
+  accentSoft: "rgba(124,58,237,0.3)",
+  rose: "#db2777",
+  border: "rgba(124,58,237,0.22)",
+  borderBright: "rgba(168,85,247,0.45)",
   text: "#ede9fe",
-  textDim: "rgba(237,233,254,0.65)",
-  textFaint: "rgba(237,233,254,0.4)",
+  textDim: "rgba(237,233,254,0.6)",
+  textFaint: "rgba(237,233,254,0.35)",
+  seatBg: "rgba(20,8,50,0.85)",
+  seatEmpty: "rgba(124,58,237,0.08)",
 };
 
 export function CinemaRoom({
-  myUsername, onlineUsers, messages, profileVisuals, currentVideo,
-  onPickVideo, onStopVideo, onSendMessage, onClose,
+  myUsername, myRole, profileVisuals, cinemaState, cinemaMessages,
+  currentVideo, sendWs, onPickVideo, onClose,
 }: Props) {
+  const [activeNav, setActiveNav] = useState<NavItem>("odalar");
   const [chatInput, setChatInput] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"chat" | "members">("chat");
-  const [micOn, setMicOn] = useState(true);
+  const [micOn, setMicOn] = useState(false);
   const [camOn, setCamOn] = useState(false);
-  const [handRaised, setHandRaised] = useState(false);
+  const [volume, setVolume] = useState(80);
+  const [showSuggest, setShowSuggest] = useState(false);
+  const [suggestInput, setSuggestInput] = useState("");
   const [isMobile, setIsMobile] = useState(typeof window !== "undefined" && window.innerWidth < 900);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+  const suggestRef = useRef<HTMLInputElement>(null);
+
+  const isAdmin = myRole === "administrator" || myRole === "moderator";
+  const isGranted = cinemaState.granted.includes(myUsername);
+  const myHandRaised = cinemaState.hands.includes(myUsername);
+  const mySeatEntry = Object.entries(cinemaState.seats).find(([, u]) => u === myUsername);
+  const mySeatNum = mySeatEntry ? Number(mySeatEntry[0]) : null;
+  const notifCount = cinemaState.hands.length;
+  const ytId = currentVideo?.videoId ?? cinemaState.video?.videoId ?? null;
+  const videoTitle = currentVideo?.title ?? cinemaState.video?.title ?? null;
 
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < 900);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const fn = () => setIsMobile(window.innerWidth < 900);
+    window.addEventListener("resize", fn);
+    return () => window.removeEventListener("resize", fn);
   }, []);
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [cinemaMessages.length]);
 
-  // Build seats — distribute users across 3 rows (5 + 5 + 7)
-  const seats = useMemo(() => {
-    const all = [...onlineUsers].slice(0, 17);
-    // Ensure I'm in the list
-    if (!all.some((u) => u.username === myUsername)) {
-      all.unshift({ id: "self", username: myUsername });
-    }
-    return all;
-  }, [onlineUsers, myUsername]);
+  useEffect(() => {
+    if (showSuggest) suggestRef.current?.focus();
+  }, [showSuggest]);
 
-  const row1 = seats.slice(0, 5);
-  const row2 = seats.slice(5, 10);
-  const row3 = seats.slice(10, 17);
-
-  const send = () => {
+  const sendChat = useCallback(() => {
     const t = chatInput.trim();
     if (!t) return;
-    onSendMessage(t);
+    sendWs({ type: "cinema_chat", text: t });
     setChatInput("");
-  };
+  }, [chatInput, sendWs]);
 
-  const myVisual = profileVisuals[myUsername];
+  const takeSeat = useCallback((seatNum: number) => {
+    if (cinemaState.seats[String(seatNum)] && cinemaState.seats[String(seatNum)] !== myUsername) return;
+    if (cinemaState.seats[String(seatNum)] === myUsername) {
+      sendWs({ type: "cinema_seat", seat: 0 });
+    } else {
+      sendWs({ type: "cinema_seat", seat: seatNum });
+    }
+  }, [cinemaState.seats, myUsername, sendWs]);
 
-  const ytId = currentVideo?.videoId;
+  const sitInFirstSeat = useCallback(() => {
+    if (mySeatNum !== null) {
+      sendWs({ type: "cinema_seat", seat: 0 });
+    } else {
+      for (let i = 1; i <= 30; i++) {
+        if (!cinemaState.seats[String(i)]) {
+          sendWs({ type: "cinema_seat", seat: i });
+          break;
+        }
+      }
+    }
+  }, [mySeatNum, cinemaState.seats, sendWs]);
+
+  const toggleHand = useCallback(() => {
+    sendWs({ type: "cinema_hand", raise: !myHandRaised });
+  }, [myHandRaised, sendWs]);
+
+  const grantSoz = useCallback((toUser: string) => {
+    sendWs({ type: "cinema_grant", to: toUser });
+  }, [sendWs]);
+
+  const sendSuggest = useCallback(() => {
+    const t = suggestInput.trim();
+    if (!t) return;
+    let text = t;
+    const ytMatch = t.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    if (ytMatch) {
+      text = `🎬 Video Önerisi: ${t}`;
+    }
+    sendWs({ type: "cinema_chat", text });
+    setSuggestInput("");
+    setShowSuggest(false);
+  }, [suggestInput, sendWs]);
+
+  const vis = (u: string) => profileVisuals[u] ?? {};
 
   return (
     <div style={{
-      position: "fixed", inset: 0, zIndex: 5500,
-      background: `radial-gradient(ellipse at top, ${COLORS.bgNear} 0%, ${COLORS.bgMid} 40%, ${COLORS.bgFar} 100%)`,
-      color: COLORS.text, display: "flex", overflow: "hidden",
-      fontFamily: "system-ui, -apple-system, sans-serif",
+      position: "fixed", inset: 0, zIndex: 5500, overflow: "hidden",
+      background: `radial-gradient(ellipse at top, #1a0735 0%, #0d0418 55%, #060210 100%)`,
+      color: C.text, display: "flex",
+      fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
     }}>
       <style>{`
-        @keyframes cinemaGlow { 0%,100% { box-shadow: 0 0 30px ${COLORS.accentSoft}, inset 0 0 40px rgba(168,85,247,0.08); } 50% { box-shadow: 0 0 50px rgba(168,85,247,0.55), inset 0 0 60px rgba(168,85,247,0.15); } }
-        @keyframes seatFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-        @keyframes heartFloat { 0% { transform: translateY(0) scale(1); opacity: 0.9; } 100% { transform: translateY(-30px) scale(0.5); opacity: 0; } }
-        @keyframes seatPulse { 0%,100% { box-shadow: 0 0 12px rgba(168,85,247,0.5), inset 0 4px 8px rgba(0,0,0,0.5); } 50% { box-shadow: 0 0 22px rgba(168,85,247,0.85), inset 0 4px 8px rgba(0,0,0,0.5); } }
-        .cinema-scrollbar::-webkit-scrollbar { width: 6px; }
-        .cinema-scrollbar::-webkit-scrollbar-thumb { background: ${COLORS.accentSoft}; border-radius: 3px; }
-        .cinema-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        @media (max-width: 899px) {
-          .cinema-left-nav.cinema-mobile-hidden { transform: translateX(-100%); }
-          .cinema-right-chat.cinema-mobile-hidden { transform: translateX(100%); }
+        @keyframes cinGlow { 0%,100%{box-shadow:0 0 24px rgba(124,58,237,0.4),inset 0 0 30px rgba(124,58,237,0.06)} 50%{box-shadow:0 0 42px rgba(168,85,247,0.6),inset 0 0 50px rgba(124,58,237,0.12)} }
+        @keyframes seatFloat { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-3px)} }
+        @keyframes handPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.2)} }
+        @keyframes slideIn { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+        .cin-scroll::-webkit-scrollbar{width:4px}
+        .cin-scroll::-webkit-scrollbar-thumb{background:${C.accentSoft};border-radius:2px}
+        .cin-scroll::-webkit-scrollbar-track{background:transparent}
+        .cin-nav-left{transition:transform .3s ease}
+        .cin-chat-right{transition:transform .3s ease}
+        @media(max-width:899px){
+          .cin-nav-left.hidden{transform:translateX(-100%)}
+          .cin-chat-right.hidden{transform:translateX(100%)}
         }
+        .seat-btn:hover{transform:scale(1.08)!important;transition:transform .15s}
+        .nav-item:hover{background:rgba(124,58,237,0.12)!important;color:${C.text}!important}
+        .ctrl-btn:hover{opacity:0.85}
+        input::placeholder{color:${C.textFaint}}
+        input:focus{outline:none}
       `}</style>
 
-      {/* ── LEFT NAV ──────────────────────────────────────── */}
+      {/* ── LEFT NAV ──────────────────────────────────────────── */}
       <aside
-        className={`cinema-left-nav ${isMobile && !navOpen ? "cinema-mobile-hidden" : ""}`}
+        className={`cin-nav-left${isMobile && !navOpen ? " hidden" : ""}`}
         style={{
-          width: isMobile ? "230px" : "210px",
-          background: "rgba(13,4,24,0.92)",
-          borderRight: `1px solid ${COLORS.cardBorder}`,
-          display: "flex", flexDirection: "column",
-          flexShrink: 0,
-          backdropFilter: "blur(12px)",
-          transition: "transform 0.3s",
+          width: isMobile ? "220px" : "206px", flexShrink: 0,
+          background: C.bgPanel, borderRight: `1px solid ${C.border}`,
+          display: "flex", flexDirection: "column", backdropFilter: "blur(16px)",
           position: isMobile ? "absolute" : "relative",
-          top: 0, bottom: 0, left: 0, zIndex: 20,
+          top: 0, bottom: 0, left: 0, zIndex: 30,
         }}
       >
         {/* Logo */}
-        <div style={{ padding: "16px", display: "flex", alignItems: "center", gap: "10px", borderBottom: `1px solid ${COLORS.cardBorder}` }}>
+        <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: "10px", borderBottom: `1px solid ${C.border}` }}>
           <div style={{
-            width: "32px", height: "32px", borderRadius: "8px",
-            background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
+            width: "32px", height: "32px", borderRadius: "9px", flexShrink: 0,
+            background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
             display: "flex", alignItems: "center", justifyContent: "center",
-            boxShadow: `0 0 14px ${COLORS.accentSoft}`,
-          }}>
-            <span style={{ fontSize: "16px" }}>▶</span>
-          </div>
-          <span style={{ fontSize: "16px", fontWeight: 800, letterSpacing: "0.5px" }}>Sohbetix</span>
+            boxShadow: `0 0 16px ${C.accentSoft}`, fontSize: "16px",
+          }}>▶</div>
+          <span style={{ fontSize: "15px", fontWeight: 800, letterSpacing: "-0.3px" }}>Sohbetix</span>
         </div>
 
-        {/* Nav items */}
-        <nav style={{ flex: 1, padding: "12px 8px", display: "flex", flexDirection: "column", gap: "4px" }}>
-          {[
-            { icon: "🏠", label: "Odalar", active: true },
-            { icon: "🧭", label: "Keşfet" },
-            { icon: "👥", label: "Arkadaşlar" },
-            { icon: "🔔", label: "Bildirimler" },
-            { icon: "⚙️", label: "Ayarlar" },
-          ].map((it) => (
+        {/* Nav */}
+        <nav style={{ padding: "10px 8px", display: "flex", flexDirection: "column", gap: "3px" }}>
+          {([
+            { id: "odalar", icon: "🏠", label: "Odalar" },
+            { id: "kesfet", icon: "🧭", label: "Keşfet" },
+            { id: "arkadaslar", icon: "👥", label: "Arkadaşlar" },
+            { id: "bildirimler", icon: "🔔", label: "Bildirimler", badge: notifCount },
+            { id: "ayarlar", icon: "⚙️", label: "Ayarlar" },
+          ] as const).map((it) => (
             <button
-              key={it.label}
+              key={it.id}
+              className="nav-item"
+              onClick={() => { setActiveNav(it.id); if (isMobile) setNavOpen(false); }}
               style={{
-                background: it.active ? "rgba(168,85,247,0.18)" : "transparent",
-                border: it.active ? `1px solid ${COLORS.cardBorder}` : "1px solid transparent",
-                color: it.active ? COLORS.text : COLORS.textDim,
-                padding: "10px 12px", borderRadius: "8px",
-                cursor: "pointer", textAlign: "left",
-                display: "flex", alignItems: "center", gap: "10px",
-                fontSize: "13px", fontWeight: 600,
+                background: activeNav === it.id ? "rgba(124,58,237,0.2)" : "transparent",
+                border: activeNav === it.id ? `1px solid ${C.borderBright}` : "1px solid transparent",
+                color: activeNav === it.id ? C.text : C.textDim,
+                padding: "9px 12px", borderRadius: "8px", cursor: "pointer",
+                textAlign: "left", display: "flex", alignItems: "center", gap: "10px",
+                fontSize: "13px", fontWeight: activeNav === it.id ? 700 : 500,
+                transition: "all .15s", width: "100%", position: "relative",
               }}
             >
-              <span style={{ fontSize: "16px" }}>{it.icon}</span>
-              <span>{it.label}</span>
+              <span style={{ fontSize: "16px", width: "18px", textAlign: "center" }}>{it.icon}</span>
+              <span style={{ flex: 1 }}>{it.label}</span>
+              {"badge" in it && it.badge > 0 && (
+                <span style={{
+                  background: C.rose, color: "white", fontSize: "10px", fontWeight: 800,
+                  borderRadius: "10px", padding: "1px 6px", minWidth: "18px", textAlign: "center",
+                }}>{it.badge}</span>
+              )}
             </button>
           ))}
         </nav>
 
-        {/* Premium button */}
-        <div style={{ padding: "10px" }}>
-          <button style={{
-            width: "100%", padding: "10px",
-            background: `linear-gradient(135deg, #fbbf24, #f59e0b)`,
-            color: "#3d2400", border: "none", borderRadius: "8px",
-            cursor: "pointer", fontWeight: 800, fontSize: "13px",
-            display: "flex", alignItems: "center", justifyContent: "center", gap: "6px",
-            boxShadow: "0 4px 12px rgba(251,191,36,0.4)",
-          }}>
-            👑 Premium'a Geç
-          </button>
-        </div>
-
-        {/* User profile */}
-        <div style={{
-          padding: "12px", borderTop: `1px solid ${COLORS.cardBorder}`,
-          display: "flex", alignItems: "center", gap: "10px",
-        }}>
-          <div style={{
-            width: "36px", height: "36px", borderRadius: "50%",
-            background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: "14px", fontWeight: 700, color: "white",
-            overflow: "hidden", flexShrink: 0,
-            border: `2px solid ${COLORS.accent}`,
-          }}>
-            {myVisual?.photoUrl
-              ? <img src={myVisual.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-              : myUsername.charAt(0).toUpperCase()}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: "12px", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {myUsername}
+        {/* Şu anki Oda */}
+        {activeNav === "odalar" && (
+          <div style={{ padding: "10px 10px", borderTop: `1px solid ${C.border}`, marginTop: "4px" }}>
+            <div style={{ fontSize: "10px", fontWeight: 700, color: C.textFaint, textTransform: "uppercase", letterSpacing: "1px", marginBottom: "8px" }}>
+              Şu anki Oda
             </div>
-            <div style={{ fontSize: "10px", color: "#4ade80", display: "flex", alignItems: "center", gap: "4px" }}>
-              <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#4ade80", display: "inline-block" }} />
-              Çevrimiçi
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* ── CENTER STAGE ──────────────────────────────────── */}
-      <main style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative" }}>
-        {/* Top bar with mobile toggles */}
-        <div style={{
-          padding: "10px 14px", display: "flex", alignItems: "center", gap: "10px",
-          borderBottom: `1px solid ${COLORS.cardBorder}`, background: "rgba(13,4,24,0.5)",
-          flexShrink: 0, backdropFilter: "blur(8px)",
-        }}>
-          {isMobile && (
-            <button onClick={() => setNavOpen((v) => !v)} style={iconBtnStyle} aria-label="Menüyü aç" title="Menü">☰</button>
-          )}
-          <div style={{ flex: 1, fontSize: "14px", fontWeight: 700 }}>
-            🎬 {currentVideo?.title ?? "Sinema Modu"}
-          </div>
-          <button onClick={onPickVideo} style={{ ...pillBtnStyle, background: "#dc2626" }} title="YouTube'dan video seç">
-            ▶ Video Seç
-          </button>
-          {currentVideo && (
-            <button onClick={onStopVideo} style={pillBtnStyle} title="Videoyu durdur">⏹</button>
-          )}
-          {isMobile && (
-            <button onClick={() => setChatOpen((v) => !v)} style={iconBtnStyle} aria-label="Sohbeti aç" title="Sohbet">💬</button>
-          )}
-        </div>
-
-        {/* Stage area */}
-        <div className="cinema-scrollbar" style={{ flex: 1, overflow: "auto", padding: isMobile ? "10px" : "18px 24px" }}>
-          {/* Theater screen */}
-          <div style={{
-            position: "relative",
-            background: "linear-gradient(180deg, #0a0418 0%, #1a0930 100%)",
-            borderRadius: "14px",
-            padding: isMobile ? "12px 12px 18px" : "22px 28px 30px",
-            border: `1px solid ${COLORS.cardBorder}`,
-            animation: "cinemaGlow 4s ease-in-out infinite",
-            marginBottom: isMobile ? "16px" : "24px",
-          }}>
-            {/* Curtain hints — left/right purple side lights */}
+            {/* Thumbnail */}
             <div style={{
-              position: "absolute", left: 0, top: "10%", bottom: "10%", width: "8px",
-              background: `linear-gradient(180deg, transparent, ${COLORS.accent}, transparent)`,
-              opacity: 0.4, filter: "blur(4px)",
-            }} />
-            <div style={{
-              position: "absolute", right: 0, top: "10%", bottom: "10%", width: "8px",
-              background: `linear-gradient(180deg, transparent, ${COLORS.accent}, transparent)`,
-              opacity: 0.4, filter: "blur(4px)",
-            }} />
-
-            {/* YouTube screen */}
-            <div style={{
-              width: "100%", aspectRatio: "16 / 9", background: "#000",
-              borderRadius: "8px", overflow: "hidden",
-              boxShadow: "0 0 40px rgba(168,85,247,0.4), inset 0 0 60px rgba(0,0,0,0.8)",
-              border: "1px solid rgba(168,85,247,0.3)",
+              borderRadius: "10px", overflow: "hidden", marginBottom: "8px",
+              background: "rgba(124,58,237,0.15)", border: `1px solid ${C.border}`,
+              aspectRatio: "16/9", display: "flex", alignItems: "center", justifyContent: "center",
               position: "relative",
             }}>
               {ytId ? (
-                <iframe
-                  src={`https://www.youtube.com/embed/${currentVideo!.videoId}?autoplay=1&rel=0`}
-                  title={currentVideo?.title ?? "video"}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  style={{ width: "100%", height: "100%", border: 0 }}
+                <img
+                  src={`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`}
+                  alt="thumb" style={{ width: "100%", height: "100%", objectFit: "cover" }}
                 />
               ) : (
-                <div style={{
-                  width: "100%", height: "100%", display: "flex", flexDirection: "column",
-                  alignItems: "center", justifyContent: "center", gap: "14px",
-                  background: "radial-gradient(ellipse, #1a0930, #0a0418)",
-                }}>
-                  <div style={{ fontSize: "48px" }}>🎬</div>
-                  <p style={{ color: COLORS.textDim, fontSize: "13px", margin: 0 }}>Birlikte izlemek için bir video seçin</p>
-                  <button onClick={onPickVideo} style={{
-                    background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
-                    color: "white", border: "none", padding: "10px 20px", borderRadius: "8px",
-                    cursor: "pointer", fontWeight: 700, fontSize: "13px",
-                    boxShadow: `0 4px 14px ${COLORS.accentSoft}`,
-                  }}>▶ YouTube'dan Seç</button>
-                </div>
+                <div style={{ fontSize: "28px", opacity: 0.5 }}>🎬</div>
               )}
             </div>
-
-            {/* Theater floor lights (decorative) */}
-            <div style={{ display: "flex", justifyContent: "space-between", marginTop: "16px", padding: "0 16px" }}>
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} style={{
-                  width: "6px", height: "16px",
-                  background: `linear-gradient(180deg, #fbbf24, transparent)`,
-                  borderRadius: "3px", filter: "blur(1px)",
-                  boxShadow: "0 0 10px #fbbf24",
-                }} />
-              ))}
+            <div style={{ fontSize: "11px", fontWeight: 700, color: C.text, marginBottom: "2px", lineHeight: 1.3 }}>
+              {videoTitle ?? "Sinema Odası"}
+            </div>
+            <div style={{ fontSize: "10px", color: C.textFaint, marginBottom: "10px" }}>
+              {cinemaState.members.length} katılımcı
+            </div>
+            {isAdmin && (
+              <div style={{
+                background: `linear-gradient(135deg, ${C.accent}, #9333ea)`,
+                color: "white", border: "none", padding: "6px 12px",
+                borderRadius: "7px", cursor: "pointer", fontWeight: 700, fontSize: "11px",
+                width: "100%", textAlign: "center", marginBottom: "6px",
+                boxShadow: `0 4px 12px ${C.accentSoft}`,
+              }} onClick={onPickVideo}>
+                🎥 Video Seç
+              </div>
+            )}
+            <div style={{ display: "flex", gap: "6px" }}>
+              <button onClick={sitInFirstSeat} style={{
+                flex: 1, padding: "6px 4px", background: "rgba(124,58,237,0.15)",
+                border: `1px solid ${C.border}`, color: C.text, borderRadius: "6px",
+                cursor: "pointer", fontSize: "10px", fontWeight: 600,
+              }}>
+                {mySeatNum ? "🚶 Kalk" : "🪑 Otur"}
+              </button>
+              <button onClick={toggleHand} style={{
+                flex: 1, padding: "6px 4px",
+                background: myHandRaised ? "rgba(219,39,119,0.2)" : "rgba(124,58,237,0.15)",
+                border: `1px solid ${myHandRaised ? C.rose : C.border}`, color: myHandRaised ? C.rose : C.text,
+                borderRadius: "6px", cursor: "pointer", fontSize: "10px", fontWeight: 600,
+              }}>
+                ✋ Söz Al
+              </button>
             </div>
           </div>
+        )}
 
-          {/* Seats — 3 rows */}
-          <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? "14px" : "22px", padding: isMobile ? "0 4px" : "0 20px" }}>
-            <SeatRow seats={row1} myUsername={myUsername} profileVisuals={profileVisuals} />
-            <SeatRow seats={row2} myUsername={myUsername} profileVisuals={profileVisuals} />
-            <SeatRow seats={row3} myUsername={myUsername} profileVisuals={profileVisuals} />
+        {/* Spacer */}
+        <div style={{ flex: 1 }} />
+
+        {/* Bottom user profile */}
+        <div style={{ padding: "10px 12px", borderTop: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: "9px" }}>
+          <div style={{
+            width: "34px", height: "34px", borderRadius: "50%", flexShrink: 0,
+            background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: "13px", fontWeight: 700, color: "white", overflow: "hidden",
+            border: `2px solid ${C.accentBright}`,
+          }}>
+            {vis(myUsername)?.photoUrl
+              ? <img src={vis(myUsername).photoUrl!} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              : myUsername.charAt(0).toUpperCase()}
           </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: "11px", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: vis(myUsername)?.nickColor ?? C.text }}>
+              {myUsername}
+              {isAdmin && <span style={{ marginLeft: "4px", fontSize: "9px" }}>👑</span>}
+              {vis(myUsername)?.isVip && !isAdmin && <span style={{ marginLeft: "4px", fontSize: "9px" }}>⭐</span>}
+            </div>
+            <div style={{ fontSize: "9px", color: "#4ade80", display: "flex", alignItems: "center", gap: "3px" }}>
+              <span style={{ width: "5px", height: "5px", borderRadius: "50%", background: "#4ade80", display: "inline-block" }} />
+              Çevrimiçi
+            </div>
+          </div>
+          <button onClick={onClose} title="Odadan çık" style={{
+            background: "rgba(239,68,68,0.15)", border: "1px solid rgba(239,68,68,0.3)",
+            color: "#f87171", padding: "5px 7px", borderRadius: "6px",
+            cursor: "pointer", fontSize: "12px",
+          }}>✕</button>
+        </div>
+      </aside>
+
+      {/* ── MAIN STAGE ────────────────────────────────────────── */}
+      <main style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative", overflow: "hidden" }}>
+
+        {/* Top bar */}
+        <div style={{
+          padding: "0 14px", height: "50px", display: "flex", alignItems: "center", gap: "10px",
+          borderBottom: `1px solid ${C.border}`, background: "rgba(13,4,24,0.7)",
+          backdropFilter: "blur(12px)", flexShrink: 0,
+        }}>
+          {isMobile && (
+            <button onClick={() => { setNavOpen(v => !v); setChatOpen(false); }} style={topIconBtn}>☰</button>
+          )}
+          <div style={{ fontSize: "14px" }}>🎬</div>
+          <div style={{ flex: 1, fontWeight: 800, fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            Sinema Odası
+          </div>
+          <div style={{
+            display: "flex", alignItems: "center", gap: "5px",
+            background: "rgba(124,58,237,0.15)", border: `1px solid ${C.border}`,
+            borderRadius: "20px", padding: "4px 10px", fontSize: "12px",
+          }}>
+            <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#4ade80", display: "inline-block" }} />
+            <span style={{ fontWeight: 700 }}>{cinemaState.members.length}</span>
+            <span style={{ color: C.textDim }}>/30</span>
+          </div>
+          {isAdmin && (
+            <button onClick={onPickVideo} style={{
+              background: `linear-gradient(135deg, #dc2626, #b91c1c)`,
+              color: "white", border: "none", padding: "6px 12px", borderRadius: "7px",
+              cursor: "pointer", fontWeight: 700, fontSize: "11px",
+              display: "flex", alignItems: "center", gap: "5px",
+              boxShadow: "0 4px 12px rgba(220,38,38,0.4)",
+            }}>
+              ▶ Video Seç
+            </button>
+          )}
+          {isMobile && (
+            <button onClick={() => { setChatOpen(v => !v); setNavOpen(false); }} style={topIconBtn}>💬</button>
+          )}
+        </div>
+
+        {/* Content area */}
+        <div className="cin-scroll" style={{ flex: 1, overflow: "auto", padding: isMobile ? "10px 8px" : "14px 20px" }}>
+          {activeNav === "odalar" && <OdalarView
+            ytId={ytId} videoTitle={videoTitle} cinemaState={cinemaState}
+            myUsername={myUsername} profileVisuals={profileVisuals}
+            isAdmin={isAdmin} mySeatNum={mySeatNum}
+            onPickVideo={onPickVideo} onTakeSeat={takeSeat}
+            isMobile={isMobile}
+          />}
+          {activeNav === "kesfet" && <KesfetView cinemaState={cinemaState} profileVisuals={profileVisuals} />}
+          {activeNav === "arkadaslar" && <ArkadaslarView cinemaState={cinemaState} profileVisuals={profileVisuals} myUsername={myUsername} />}
+          {activeNav === "bildirimler" && <BildirimlerView cinemaState={cinemaState} onGrant={isAdmin ? grantSoz : undefined} />}
+          {activeNav === "ayarlar" && <AyarlarView micOn={micOn} camOn={camOn} volume={volume}
+            onMic={() => setMicOn(v => !v)} onCam={() => setCamOn(v => !v)} onVolume={setVolume} />}
         </div>
 
         {/* Bottom controls */}
         <div style={{
-          padding: "10px 14px", borderTop: `1px solid ${COLORS.cardBorder}`,
-          background: "rgba(13,4,24,0.7)", backdropFilter: "blur(8px)",
-          display: "flex", alignItems: "center", justifyContent: "center", gap: isMobile ? "8px" : "20px",
-          flexShrink: 0,
+          padding: isMobile ? "8px 10px" : "10px 20px",
+          borderTop: `1px solid ${C.border}`, background: "rgba(10,3,20,0.85)",
+          backdropFilter: "blur(12px)", flexShrink: 0,
+          display: "flex", alignItems: "center", gap: isMobile ? "8px" : "14px",
         }}>
-          <ControlBtn icon="🎙" label="Mikrofon" active={micOn} onClick={() => setMicOn((v) => !v)} mobile={isMobile} />
-          <ControlBtn icon="📹" label="Kamera" active={camOn} onClick={() => setCamOn((v) => !v)} mobile={isMobile} />
-          <ControlBtn icon="✋" label="Söz Al" active={handRaised} onClick={() => setHandRaised((v) => !v)} mobile={isMobile} />
-          {isMobile && (
-            <ControlBtn icon="💬" label="Sohbet" active={chatOpen} onClick={() => setChatOpen((v) => !v)} mobile={isMobile} />
-          )}
-          <div style={{ flex: isMobile ? 0 : 1 }} />
-          <button
-            onClick={onClose}
-            style={{
-              background: "linear-gradient(135deg, #ef4444, #b91c1c)",
-              color: "white", border: "none", padding: isMobile ? "9px 12px" : "10px 18px",
-              borderRadius: "8px", cursor: "pointer", fontWeight: 700,
-              fontSize: isMobile ? "12px" : "13px",
-              boxShadow: "0 4px 14px rgba(220,38,38,0.4)",
-            }}
-          >
-            {isMobile ? "🚪 Çık" : "🚪 Odayı Terk Et"}
+          {/* Volume */}
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+            <span style={{ fontSize: "14px" }}>🔊</span>
+            {!isMobile && (
+              <>
+                <input
+                  type="range" min={0} max={100} value={volume}
+                  onChange={(e) => setVolume(Number(e.target.value))}
+                  style={{ width: "80px", accentColor: C.accentBright, cursor: "pointer" }}
+                />
+                <span style={{ fontSize: "11px", color: C.textDim, minWidth: "32px" }}>{volume}%</span>
+              </>
+            )}
+          </div>
+
+          <div style={{ flex: 1 }} />
+
+          {/* Mic */}
+          <button onClick={() => setMicOn(v => !v)} className="ctrl-btn" title={micOn ? "Mikrofonu Kapat" : "Mikrofonu Aç"} style={{
+            ...controlBtn,
+            background: micOn ? "rgba(124,58,237,0.2)" : "rgba(0,0,0,0.3)",
+            border: `1px solid ${micOn ? C.borderBright : "rgba(255,255,255,0.12)"}`,
+            color: micOn ? C.accentBright : C.textFaint,
+          }}>
+            {micOn ? "🎙" : "🔇"}
+            {!isMobile && <span style={{ fontSize: "11px" }}>{micOn ? "Mikrofon" : "Sessiz"}</span>}
+          </button>
+
+          {/* Cam */}
+          <button onClick={() => setCamOn(v => !v)} className="ctrl-btn" title={camOn ? "Kamerayı Kapat" : "Kamerayı Aç"} style={{
+            ...controlBtn,
+            background: camOn ? "rgba(124,58,237,0.2)" : "rgba(0,0,0,0.3)",
+            border: `1px solid ${camOn ? C.borderBright : "rgba(255,255,255,0.12)"}`,
+            color: camOn ? C.accentBright : C.textFaint,
+          }}>
+            {camOn ? "📹" : "📵"}
+            {!isMobile && <span style={{ fontSize: "11px" }}>{camOn ? "Kamera" : "Kapalı"}</span>}
+          </button>
+
+          {/* Otur/Kalk */}
+          <button onClick={sitInFirstSeat} className="ctrl-btn" style={{
+            ...controlBtn,
+            background: mySeatNum !== null ? "rgba(219,39,119,0.2)" : `linear-gradient(135deg, ${C.accent}, #9333ea)`,
+            border: `1px solid ${mySeatNum !== null ? C.rose : C.accentBright}`,
+            color: "white", fontWeight: 700,
+            boxShadow: mySeatNum !== null ? "" : `0 4px 14px ${C.accentSoft}`,
+          }}>
+            🪑 {mySeatNum !== null ? "Kalk" : "Otur"}
+          </button>
+
+          {/* Söz Al */}
+          <button onClick={toggleHand} className="ctrl-btn" style={{
+            ...controlBtn,
+            background: myHandRaised ? "rgba(219,39,119,0.25)" : "rgba(0,0,0,0.3)",
+            border: `1px solid ${myHandRaised ? C.rose : "rgba(255,255,255,0.12)"}`,
+            color: myHandRaised ? C.rose : C.textDim,
+            animation: myHandRaised ? "handPulse 1.5s ease-in-out infinite" : "none",
+          }}>
+            ✋ {isMobile ? "" : "Söz Al"}
+          </button>
+
+          {/* Tepki */}
+          <button className="ctrl-btn" style={{ ...controlBtn, background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.1)", color: C.textDim }}>
+            😊 {isMobile ? "" : "Tepki"}
+          </button>
+
+          <div style={{ flex: 1 }} />
+
+          {/* Leave */}
+          <button onClick={onClose} style={{
+            background: "linear-gradient(135deg, #ef4444, #b91c1c)",
+            color: "white", border: "none", padding: isMobile ? "8px 10px" : "9px 16px",
+            borderRadius: "8px", cursor: "pointer", fontWeight: 700, fontSize: "12px",
+            display: "flex", alignItems: "center", gap: "5px",
+            boxShadow: "0 4px 14px rgba(220,38,38,0.35)",
+          }}>
+            🚪 {!isMobile && "Çık"}
           </button>
         </div>
 
-        {/* Mobile backdrop when nav/chat open */}
+        {/* Mobile overlay when nav or chat open */}
         {isMobile && (navOpen || chatOpen) && (
           <div
             onClick={() => { setNavOpen(false); setChatOpen(false); }}
-            style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 10 }}
+            style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 20 }}
           />
         )}
       </main>
 
-      {/* ── RIGHT CHAT ────────────────────────────────────── */}
+      {/* ── RIGHT CHAT ────────────────────────────────────────── */}
       <aside
-        className={`cinema-right-chat ${isMobile && !chatOpen ? "cinema-mobile-hidden" : ""}`}
+        className={`cin-chat-right${isMobile && !chatOpen ? " hidden" : ""}`}
         style={{
-          width: isMobile ? "min(340px, 88vw)" : "330px",
-          background: "rgba(13,4,24,0.92)",
-          borderLeft: `1px solid ${COLORS.cardBorder}`,
-          display: "flex", flexDirection: "column",
-          flexShrink: 0,
-          backdropFilter: "blur(12px)",
-          transition: "transform 0.3s",
+          width: isMobile ? "min(330px, 90vw)" : "310px", flexShrink: 0,
+          background: C.bgPanel, borderLeft: `1px solid ${C.border}`,
+          display: "flex", flexDirection: "column", backdropFilter: "blur(16px)",
           position: isMobile ? "absolute" : "relative",
-          top: 0, bottom: 0, right: 0, zIndex: 20,
+          top: 0, bottom: 0, right: 0, zIndex: 30,
         }}
       >
-        {/* Tabs */}
-        <div style={{ display: "flex", borderBottom: `1px solid ${COLORS.cardBorder}` }}>
-          <button
-            onClick={() => setActiveTab("chat")}
-            style={{
-              flex: 1, padding: "12px", background: "transparent", border: "none",
-              color: activeTab === "chat" ? COLORS.text : COLORS.textDim,
-              borderBottom: activeTab === "chat" ? `2px solid ${COLORS.accent}` : "2px solid transparent",
-              cursor: "pointer", fontWeight: 700, fontSize: "13px",
-            }}
-          >
-            Sohbet
-          </button>
-          <button
-            onClick={() => setActiveTab("members")}
-            style={{
-              flex: 1, padding: "12px", background: "transparent", border: "none",
-              color: activeTab === "members" ? COLORS.text : COLORS.textDim,
-              borderBottom: activeTab === "members" ? `2px solid ${COLORS.accent}` : "2px solid transparent",
-              cursor: "pointer", fontWeight: 700, fontSize: "13px",
-            }}
-          >
-            Katılımcılar ({seats.length})
-          </button>
+        {/* Chat header */}
+        <div style={{ padding: "0 14px", height: "50px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `1px solid ${C.border}` }}>
+          <div style={{ display: "flex", gap: "0" }}>
+            <button
+              onClick={() => setActiveTab("chat")}
+              style={{
+                background: "transparent", border: "none",
+                borderBottom: activeTab === "chat" ? `2px solid ${C.accentBright}` : "2px solid transparent",
+                color: activeTab === "chat" ? C.text : C.textDim,
+                padding: "10px 14px 8px", cursor: "pointer", fontWeight: 700, fontSize: "12px",
+              }}
+            >Sohbet</button>
+            <button
+              onClick={() => setActiveTab("members")}
+              style={{
+                background: "transparent", border: "none",
+                borderBottom: activeTab === "members" ? `2px solid ${C.accentBright}` : "2px solid transparent",
+                color: activeTab === "members" ? C.text : C.textDim,
+                padding: "10px 14px 8px", cursor: "pointer", fontWeight: 700, fontSize: "12px",
+              }}
+            >Katılımcılar ({cinemaState.members.length})</button>
+          </div>
+          {isMobile && (
+            <button onClick={() => setChatOpen(false)} style={{ background: "transparent", border: "none", color: C.textDim, cursor: "pointer", fontSize: "16px" }}>✕</button>
+          )}
         </div>
 
-        {/* Content */}
         {activeTab === "chat" ? (
           <>
-            <div className="cinema-scrollbar" style={{ flex: 1, overflowY: "auto", padding: "10px 12px" }}>
-              {messages.slice(-100).map((m) => {
-                const vis = profileVisuals[m.username];
-                const time = new Date(m.timestamp).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+            {/* Messages */}
+            <div className="cin-scroll" style={{ flex: 1, overflowY: "auto", padding: "10px 12px", display: "flex", flexDirection: "column", gap: "6px" }}>
+              {cinemaMessages.length === 0 && (
+                <div style={{ color: C.textFaint, fontSize: "12px", textAlign: "center", marginTop: "20px" }}>
+                  Henüz mesaj yok. Sohbeti başlatın!
+                </div>
+              )}
+              {cinemaMessages.slice(-120).map((m) => {
+                const v = profileVisuals[m.username] ?? {};
+                const timeStr = new Date(m.ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+                if (m.type === "join" || m.type === "leave") {
+                  return (
+                    <div key={m.id} style={{ display: "flex", alignItems: "center", gap: "6px", padding: "3px 0" }}>
+                      <div style={{ flex: 1, height: "1px", background: C.border }} />
+                      <span style={{ fontSize: "10px", color: C.textFaint, whiteSpace: "nowrap" }}>
+                        {m.type === "join" ? "🟢" : "🔴"} {m.text}
+                      </span>
+                      <div style={{ flex: 1, height: "1px", background: C.border }} />
+                    </div>
+                  );
+                }
+                if (m.type === "grant") {
+                  return (
+                    <div key={m.id} style={{ textAlign: "center", fontSize: "10px", color: "#fbbf24", padding: "2px 0" }}>
+                      ✨ {m.text}
+                    </div>
+                  );
+                }
                 return (
-                  <div key={m.id} style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+                  <div key={m.id} style={{ display: "flex", gap: "7px", animation: "slideIn .2s ease" }}>
                     <div style={{
-                      width: "30px", height: "30px", borderRadius: "50%",
-                      background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
+                      width: "28px", height: "28px", borderRadius: "50%", flexShrink: 0,
+                      background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
                       display: "flex", alignItems: "center", justifyContent: "center",
-                      fontSize: "12px", fontWeight: 700, color: "white",
-                      overflow: "hidden", flexShrink: 0,
+                      fontSize: "11px", fontWeight: 700, overflow: "hidden",
+                      border: `1.5px solid ${cinemaState.granted.includes(m.username) ? "#fbbf24" : C.border}`,
                     }}>
-                      {vis?.photoUrl
-                        ? <img src={vis.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      {v.photoUrl
+                        ? <img src={v.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         : m.username.charAt(0).toUpperCase()}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "2px" }}>
-                        <span style={{ fontSize: "12px", fontWeight: 700, color: vis?.nickColor ?? COLORS.text }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "5px", marginBottom: "2px" }}>
+                        <span style={{ fontSize: "11px", fontWeight: 700, color: v.nickColor ?? C.text }}>
                           {m.username}
+                          {cinemaState.granted.includes(m.username) && <span style={{ marginLeft: "3px" }}>🎙</span>}
                         </span>
-                        <span style={{ fontSize: "10px", color: COLORS.textFaint }}>{time}</span>
+                        <span style={{ fontSize: "9px", color: C.textFaint }}>{timeStr}</span>
                       </div>
                       <div style={{
-                        background: "rgba(168,85,247,0.12)",
-                        padding: "7px 10px", borderRadius: "10px",
-                        fontSize: "12px", color: COLORS.text, lineHeight: 1.4,
-                        wordBreak: "break-word",
+                        background: m.username === myUsername ? "rgba(124,58,237,0.2)" : "rgba(255,255,255,0.05)",
+                        border: `1px solid ${m.username === myUsername ? C.borderBright : C.border}`,
+                        padding: "6px 10px", borderRadius: "0 10px 10px 10px",
+                        fontSize: "12px", color: C.text, lineHeight: 1.45, wordBreak: "break-word",
                       }}>
                         {m.text}
                       </div>
@@ -441,218 +588,688 @@ export function CinemaRoom({
               })}
               <div ref={chatBottomRef} />
             </div>
-            <div style={{ padding: "10px", borderTop: `1px solid ${COLORS.cardBorder}`, display: "flex", gap: "6px" }}>
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") send(); }}
-                placeholder="Mesajınızı yazın..."
-                maxLength={500}
-                style={{
-                  flex: 1, background: "rgba(168,85,247,0.1)",
-                  border: `1px solid ${COLORS.cardBorder}`,
-                  color: COLORS.text, padding: "8px 12px", borderRadius: "20px",
-                  fontSize: "12px", outline: "none",
-                }}
-              />
-              <button onClick={send} aria-label="Mesaj gönder" title="Gönder" style={{
-                background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
-                border: "none", color: "white",
-                width: "36px", height: "36px", borderRadius: "50%",
-                cursor: "pointer", fontSize: "14px",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                boxShadow: `0 4px 12px ${COLORS.accentSoft}`,
-              }}>➤</button>
+
+            {/* Video suggest panel */}
+            {showSuggest && (
+              <div style={{
+                padding: "8px 12px", borderTop: `1px solid ${C.border}`,
+                background: "rgba(251,191,36,0.08)", animation: "slideIn .2s ease",
+              }}>
+                <div style={{ fontSize: "11px", fontWeight: 700, color: "#fbbf24", marginBottom: "6px" }}>
+                  🎬 YouTube URL yapıştır
+                </div>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <input
+                    ref={suggestRef}
+                    type="text" value={suggestInput}
+                    onChange={(e) => setSuggestInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") sendSuggest(); if (e.key === "Escape") setShowSuggest(false); }}
+                    placeholder="https://youtu.be/..."
+                    style={{
+                      flex: 1, background: "rgba(251,191,36,0.1)", border: "1px solid rgba(251,191,36,0.35)",
+                      color: C.text, padding: "6px 10px", borderRadius: "6px", fontSize: "11px",
+                    }}
+                  />
+                  <button onClick={sendSuggest} style={{
+                    background: "#fbbf24", border: "none", color: "#3d2400",
+                    padding: "6px 10px", borderRadius: "6px", cursor: "pointer", fontWeight: 700, fontSize: "11px",
+                  }}>Öner</button>
+                  <button onClick={() => setShowSuggest(false)} style={{
+                    background: "transparent", border: "1px solid rgba(255,255,255,0.1)",
+                    color: C.textDim, padding: "6px 8px", borderRadius: "6px", cursor: "pointer", fontSize: "11px",
+                  }}>✕</button>
+                </div>
+              </div>
+            )}
+
+            {/* Input */}
+            <div style={{ padding: "8px 10px", borderTop: `1px solid ${C.border}`, display: "flex", flexDirection: "column", gap: "6px" }}>
+              {isGranted && !showSuggest && (
+                <button onClick={() => setShowSuggest(true)} style={{
+                  background: "rgba(251,191,36,0.12)", border: "1px solid rgba(251,191,36,0.3)",
+                  color: "#fbbf24", padding: "5px 10px", borderRadius: "6px",
+                  cursor: "pointer", fontSize: "11px", fontWeight: 600, alignSelf: "flex-start",
+                  display: "flex", alignItems: "center", gap: "5px",
+                }}>
+                  🎬 Video Öner
+                </button>
+              )}
+              <div style={{ display: "flex", gap: "6px" }}>
+                <input
+                  type="text" value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
+                  placeholder="Mesajınızı yazın..."
+                  maxLength={500}
+                  style={{
+                    flex: 1, background: "rgba(124,58,237,0.1)",
+                    border: `1px solid ${C.border}`, color: C.text,
+                    padding: "8px 12px", borderRadius: "20px", fontSize: "12px",
+                  }}
+                />
+                <button onClick={sendChat} style={{
+                  background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                  border: "none", color: "white", width: "34px", height: "34px",
+                  borderRadius: "50%", cursor: "pointer", fontSize: "14px",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  boxShadow: `0 4px 12px ${C.accentSoft}`, flexShrink: 0,
+                }}>➤</button>
+              </div>
             </div>
           </>
         ) : (
-          <div className="cinema-scrollbar" style={{ flex: 1, overflowY: "auto", padding: "10px" }}>
-            {seats.map((u) => {
-              const vis = profileVisuals[u.username];
-              return (
-                <div key={u.id} style={{
-                  display: "flex", alignItems: "center", gap: "10px",
-                  padding: "8px 10px", borderRadius: "8px",
-                  marginBottom: "4px",
-                  background: u.username === myUsername ? "rgba(168,85,247,0.15)" : "transparent",
-                }}>
-                  <div style={{
-                    width: "32px", height: "32px", borderRadius: "50%",
-                    background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "12px", fontWeight: 700, color: "white",
-                    overflow: "hidden", flexShrink: 0,
-                  }}>
-                    {vis?.photoUrl
-                      ? <img src={vis.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      : u.username.charAt(0).toUpperCase()}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: "12px", fontWeight: 700, color: vis?.nickColor ?? COLORS.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {u.username} {vis?.isVip && "👑"}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <MembersTab
+            cinemaState={cinemaState} profileVisuals={profileVisuals}
+            myUsername={myUsername} isAdmin={isAdmin} onGrant={grantSoz}
+          />
         )}
       </aside>
     </div>
   );
 }
 
-// ── Seat row ─────────────────────────────────────────────────────────────────
-function SeatRow({
-  seats, myUsername, profileVisuals,
+// ── Odalar (main theater view) ────────────────────────────────────
+function OdalarView({
+  ytId, videoTitle, cinemaState, myUsername, profileVisuals,
+  isAdmin, mySeatNum, onPickVideo, onTakeSeat, isMobile,
 }: {
-  seats: OnlineUser[];
+  ytId: string | null;
+  videoTitle: string | null;
+  cinemaState: CinemaState;
   myUsername: string;
   profileVisuals: Record<string, ProfileVisual>;
+  isAdmin: boolean;
+  mySeatNum: number | null;
+  onPickVideo: () => void;
+  onTakeSeat: (n: number) => void;
+  isMobile: boolean;
 }) {
-  if (seats.length === 0) return null;
+  // Build 3 rows of 10 seats
+  const rows = [[1, 10], [11, 20], [21, 30]];
+  const rowScales = [1, 0.96, 0.92];
+
   return (
-    <div style={{
-      display: "flex", justifyContent: "center", gap: "clamp(8px, 2vw, 20px)",
-      flexWrap: "wrap",
-    }}>
-      {seats.map((u, idx) => (
-        <Seat key={u.id} user={u} isMe={u.username === myUsername} visual={profileVisuals[u.username]} delay={idx * 0.2} />
-      ))}
+    <div>
+      {/* ── Theater Screen ── */}
+      <div style={{
+        position: "relative", marginBottom: isMobile ? "14px" : "20px",
+        background: "linear-gradient(180deg, #0a0318 0%, #120525 100%)",
+        borderRadius: "16px", padding: isMobile ? "10px" : "16px 20px 20px",
+        border: `1px solid ${C.border}`,
+        animation: "cinGlow 4s ease-in-out infinite",
+      }}>
+        {/* Side curtain lights */}
+        {["left", "right"].map((side) => (
+          <div key={side} style={{
+            position: "absolute", [side]: 0, top: "10%", bottom: "10%", width: "6px",
+            background: `linear-gradient(180deg, transparent, ${C.accentBright}, transparent)`,
+            opacity: 0.35, filter: "blur(4px)",
+          }} />
+        ))}
+
+        {/* Video title bar */}
+        {videoTitle && (
+          <div style={{
+            display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px",
+            padding: "6px 10px", background: "rgba(0,0,0,0.4)", borderRadius: "8px",
+          }}>
+            <div style={{
+              width: "22px", height: "22px", background: "#ff0000",
+              borderRadius: "5px", display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "10px", fontWeight: 900, color: "white", flexShrink: 0,
+            }}>▶</div>
+            <span style={{ fontSize: "12px", fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {videoTitle}
+            </span>
+            {isAdmin && (
+              <button onClick={onPickVideo} style={{
+                marginLeft: "auto", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)",
+                color: C.textDim, padding: "3px 8px", borderRadius: "5px", cursor: "pointer", fontSize: "10px", flexShrink: 0,
+              }}>Değiştir</button>
+            )}
+          </div>
+        )}
+
+        {/* YouTube iframe */}
+        <div style={{
+          width: "100%", aspectRatio: "16/9", background: "#000",
+          borderRadius: "10px", overflow: "hidden", position: "relative",
+          boxShadow: "0 0 40px rgba(124,58,237,0.35), inset 0 0 60px rgba(0,0,0,0.6)",
+          border: `1px solid ${C.borderBright}`,
+        }}>
+          {ytId ? (
+            <iframe
+              key={ytId}
+              src={`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`}
+              title={videoTitle ?? "video"}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              style={{ width: "100%", height: "100%", border: 0 }}
+            />
+          ) : (
+            <div style={{
+              width: "100%", height: "100%", display: "flex", flexDirection: "column",
+              alignItems: "center", justifyContent: "center", gap: "12px",
+              background: "radial-gradient(ellipse, #1a0735, #060210)",
+            }}>
+              <div style={{ fontSize: "52px" }}>🎬</div>
+              <p style={{ color: C.textDim, fontSize: "13px", margin: 0, textAlign: "center" }}>
+                Birlikte izlemek için bir video seçin
+              </p>
+              {isAdmin && (
+                <button onClick={onPickVideo} style={{
+                  background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                  color: "white", border: "none", padding: "10px 22px", borderRadius: "8px",
+                  cursor: "pointer", fontWeight: 700, fontSize: "13px",
+                  boxShadow: `0 4px 14px ${C.accentSoft}`,
+                }}>▶ YouTube'dan Seç</button>
+              )}
+              {!isAdmin && (
+                <p style={{ color: C.textFaint, fontSize: "11px", margin: 0 }}>
+                  Yönetici bir video seçince başlar
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Stage floor lights */}
+        <div style={{ display: "flex", justifyContent: "space-around", marginTop: "12px", padding: "0 10%" }}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} style={{
+              width: "4px", height: "14px",
+              background: "linear-gradient(180deg, #fbbf24, transparent)",
+              borderRadius: "2px", filter: "blur(1px)",
+              boxShadow: "0 0 8px #fbbf24",
+              opacity: 0.7,
+            }} />
+          ))}
+        </div>
+      </div>
+
+      {/* ── Seat instruction ── */}
+      <div style={{ textAlign: "center", marginBottom: isMobile ? "10px" : "14px", color: C.textDim, fontSize: "11px" }}>
+        {mySeatNum
+          ? `Koltuk #${mySeatNum}'de oturuyorsunuz — boş koltuğa tıklayarak değiştirebilirsiniz`
+          : "Oturmak için bir koltuğa tıkla!"}
+      </div>
+
+      {/* ── Theater seats ── */}
+      <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? "12px" : "18px" }}>
+        {rows.map(([start, end], rowIdx) => {
+          const scale = rowScales[rowIdx];
+          const seatNums = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+          return (
+            <div key={rowIdx} style={{
+              display: "flex", justifyContent: "center", gap: isMobile ? "6px" : "10px",
+              transform: `scale(${scale})`, transformOrigin: "center top",
+              flexWrap: isMobile ? "wrap" : "nowrap",
+            }}>
+              {seatNums.map((seatNum) => {
+                const occupant = cinemaState.seats[String(seatNum)];
+                const isMe = occupant === myUsername;
+                const vis = profileVisuals[occupant ?? ""] ?? {};
+                const hasHand = occupant && cinemaState.hands.includes(occupant);
+                const hasGrant = occupant && cinemaState.granted.includes(occupant);
+                const isVip = vis.isVip;
+                const isAdmin2 = vis.role === "administrator" || vis.role === "moderator";
+
+                return (
+                  <div
+                    key={seatNum}
+                    className="seat-btn"
+                    onClick={() => onTakeSeat(seatNum)}
+                    title={occupant ? `${occupant} (Koltuk #${seatNum})` : `Koltuk #${seatNum} - Boş`}
+                    style={{
+                      display: "flex", flexDirection: "column", alignItems: "center", gap: "4px",
+                      cursor: occupant && !isMe ? "default" : "pointer",
+                      position: "relative",
+                      transition: "transform .15s",
+                      minWidth: isMobile ? "44px" : "54px",
+                    }}
+                  >
+                    {/* Badge above */}
+                    {(isAdmin2 || isVip || hasGrant || hasHand) && occupant && (
+                      <div style={{
+                        position: "absolute", top: "-10px", left: "50%", transform: "translateX(-50%)",
+                        fontSize: "10px", zIndex: 2,
+                      }}>
+                        {isAdmin2 ? "👑" : hasGrant ? "🎙" : hasHand ? "✋" : isVip ? "⭐" : ""}
+                      </div>
+                    )}
+
+                    {/* Seat circle */}
+                    {occupant ? (
+                      <div style={{
+                        width: isMobile ? "42px" : "52px", height: isMobile ? "42px" : "52px",
+                        borderRadius: "50%", overflow: "hidden",
+                        background: vis.photoUrl ? "transparent" : `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        fontSize: isMobile ? "16px" : "20px", fontWeight: 800, color: "white",
+                        border: isMe
+                          ? "2.5px solid #4ade80"
+                          : hasGrant
+                          ? "2.5px solid #fbbf24"
+                          : `2px solid ${C.borderBright}`,
+                        boxShadow: isMe
+                          ? "0 0 20px rgba(74,222,128,0.6)"
+                          : hasGrant
+                          ? "0 0 20px rgba(251,191,36,0.5)"
+                          : `0 0 16px rgba(124,58,237,0.5)`,
+                        animation: "seatFloat 3.5s ease-in-out infinite",
+                        animationDelay: `${(seatNum % 5) * 0.4}s`,
+                      }}>
+                        {vis.photoUrl
+                          ? <img src={vis.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          : occupant.charAt(0).toUpperCase()}
+                      </div>
+                    ) : (
+                      <div style={{
+                        width: isMobile ? "42px" : "52px", height: isMobile ? "42px" : "52px",
+                        borderRadius: "50%",
+                        background: "rgba(124,58,237,0.08)",
+                        border: "2px dashed rgba(124,58,237,0.3)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        fontSize: isMobile ? "12px" : "14px", fontWeight: 700,
+                        color: "rgba(124,58,237,0.5)",
+                        transition: "all .2s",
+                      }}>
+                        {seatNum}
+                      </div>
+                    )}
+
+                    {/* Cushion base */}
+                    <div style={{
+                      width: isMobile ? "38px" : "46px", height: isMobile ? "8px" : "10px",
+                      borderRadius: "50%",
+                      background: occupant
+                        ? `radial-gradient(ellipse, ${isMe ? "rgba(74,222,128,0.4)" : "rgba(124,58,237,0.45)"}, transparent)`
+                        : "rgba(124,58,237,0.1)",
+                      filter: "blur(2px)",
+                    }} />
+
+                    {/* Name label */}
+                    <div style={{
+                      fontSize: isMobile ? "8px" : "9px", fontWeight: 700,
+                      color: occupant
+                        ? (isMe ? "#4ade80" : (profileVisuals[occupant]?.nickColor ?? C.text))
+                        : C.textFaint,
+                      maxWidth: isMobile ? "44px" : "54px",
+                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                      textAlign: "center",
+                    }}>
+                      {occupant ?? ""}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Bottom padding */}
+      <div style={{ height: "20px" }} />
     </div>
   );
 }
 
-// ── Single seat (avatar on cushion) ──────────────────────────────────────────
-function Seat({
-  user, isMe, visual, delay,
-}: {
-  user: OnlineUser;
-  isMe: boolean;
-  visual?: ProfileVisual;
-  delay: number;
-}) {
-  // Deterministic-ish heart based on username hash so it's stable per render
-  const showHeart = user.username.length % 3 === 0;
-  const showCrown = !!visual?.isVip;
-  const micOn = (user.username.length + user.username.charCodeAt(0)) % 3 !== 0;
-
+// ── Keşfet view ───────────────────────────────────────────────────
+function KesfetView({ cinemaState, profileVisuals }: { cinemaState: CinemaState; profileVisuals: Record<string, ProfileVisual> }) {
+  const occupiedCount = Object.keys(cinemaState.seats).length;
+  const categories = [
+    { label: "🎬 Aksiyon & Macera", count: 12 },
+    { label: "😂 Komedi", count: 8 },
+    { label: "🎵 Müzik & Konser", count: 15 },
+    { label: "📚 Belgesel", count: 6 },
+    { label: "🎮 Oyun İçerikleri", count: 20 },
+    { label: "🌍 Gezi & Keşif", count: 9 },
+  ];
   return (
-    <div style={{
-      display: "flex", flexDirection: "column", alignItems: "center", gap: "4px",
-      position: "relative",
-      animation: `seatFloat 3s ease-in-out ${delay}s infinite`,
-    }}>
-      {/* Floating heart */}
-      {showHeart && (
-        <div style={{
-          position: "absolute", top: "-10px", right: "-6px",
-          fontSize: "13px", filter: "drop-shadow(0 0 4px #ec4899)",
-          animation: `heartFloat 2.5s ease-out ${delay}s infinite`,
-        }}>💜</div>
+    <div>
+      <div style={{ fontSize: "16px", fontWeight: 800, marginBottom: "16px" }}>🧭 Keşfet</div>
+      {/* Stats */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px", marginBottom: "20px" }}>
+        {[
+          { label: "Aktif İzleyici", value: cinemaState.members.length },
+          { label: "Dolu Koltuk", value: occupiedCount },
+          { label: "Söz Hakkı", value: cinemaState.granted.length },
+        ].map((s) => (
+          <div key={s.label} style={{
+            background: "rgba(124,58,237,0.1)", border: `1px solid ${C.border}`,
+            borderRadius: "10px", padding: "12px", textAlign: "center",
+          }}>
+            <div style={{ fontSize: "20px", fontWeight: 800, color: C.accentBright }}>{s.value}</div>
+            <div style={{ fontSize: "9px", color: C.textFaint, marginTop: "2px" }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+      {/* Categories */}
+      <div style={{ fontSize: "12px", fontWeight: 700, color: C.textDim, marginBottom: "10px", textTransform: "uppercase", letterSpacing: "1px" }}>İçerik Kategorileri</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        {categories.map((cat) => (
+          <div key={cat.label} style={{
+            background: "rgba(124,58,237,0.08)", border: `1px solid ${C.border}`,
+            borderRadius: "8px", padding: "10px 14px",
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            cursor: "pointer", transition: "all .15s",
+          }}>
+            <span style={{ fontSize: "13px" }}>{cat.label}</span>
+            <span style={{ fontSize: "11px", color: C.textFaint }}>{cat.count} oda</span>
+          </div>
+        ))}
+      </div>
+      {/* Current watchers */}
+      {cinemaState.members.length > 0 && (
+        <>
+          <div style={{ fontSize: "12px", fontWeight: 700, color: C.textDim, margin: "16px 0 10px", textTransform: "uppercase", letterSpacing: "1px" }}>Şu An İzleyenler</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {cinemaState.members.map((m) => {
+              const v = profileVisuals[m] ?? {};
+              return (
+                <div key={m} style={{
+                  display: "flex", alignItems: "center", gap: "5px",
+                  background: "rgba(124,58,237,0.1)", border: `1px solid ${C.border}`,
+                  borderRadius: "20px", padding: "4px 8px",
+                }}>
+                  <div style={{
+                    width: "18px", height: "18px", borderRadius: "50%",
+                    background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                    overflow: "hidden", flexShrink: 0,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "8px", fontWeight: 700,
+                  }}>
+                    {v.photoUrl ? <img src={v.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : m.charAt(0).toUpperCase()}
+                  </div>
+                  <span style={{ fontSize: "10px", color: v.nickColor ?? C.text, fontWeight: 600 }}>{m}</span>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
+    </div>
+  );
+}
 
-      {/* Avatar circle */}
-      <div style={{
-        width: "clamp(48px, 8vw, 64px)", height: "clamp(48px, 8vw, 64px)",
-        borderRadius: "50%", position: "relative",
-        background: `linear-gradient(135deg, ${COLORS.accent}, ${COLORS.rose})`,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        fontSize: "20px", fontWeight: 800, color: "white",
-        overflow: "hidden",
-        border: isMe ? "2px solid #4ade80" : `2px solid rgba(168,85,247,0.6)`,
-        boxShadow: isMe
-          ? "0 0 18px rgba(74,222,128,0.7)"
-          : "0 0 14px rgba(168,85,247,0.45)",
-      }}>
-        {visual?.photoUrl
-          ? <img src={visual.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-          : user.username.charAt(0).toUpperCase()}
-
-        {/* Crown */}
-        {showCrown && (
-          <div style={{
-            position: "absolute", top: "-12px", left: "50%", transform: "translateX(-50%)",
-            fontSize: "14px", filter: "drop-shadow(0 0 4px #fbbf24)",
-          }}>👑</div>
-        )}
+// ── Arkadaşlar view ───────────────────────────────────────────────
+function ArkadaslarView({ cinemaState, profileVisuals, myUsername }: { cinemaState: CinemaState; profileVisuals: Record<string, ProfileVisual>; myUsername: string }) {
+  return (
+    <div>
+      <div style={{ fontSize: "16px", fontWeight: 800, marginBottom: "16px" }}>👥 Arkadaşlar</div>
+      <div style={{ fontSize: "12px", color: C.textDim, marginBottom: "12px" }}>Odadaki katılımcılar</div>
+      {cinemaState.members.length === 0 && (
+        <div style={{ textAlign: "center", color: C.textFaint, fontSize: "13px", marginTop: "40px" }}>
+          Henüz kimse yok
+        </div>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        {cinemaState.members.map((m) => {
+          const v = profileVisuals[m] ?? {};
+          const isMe = m === myUsername;
+          const seatEntry = Object.entries(cinemaState.seats).find(([, u]) => u === m);
+          const seatNum = seatEntry ? Number(seatEntry[0]) : null;
+          const hasHand = cinemaState.hands.includes(m);
+          const hasGrant = cinemaState.granted.includes(m);
+          return (
+            <div key={m} style={{
+              display: "flex", alignItems: "center", gap: "10px",
+              background: isMe ? "rgba(124,58,237,0.15)" : "rgba(124,58,237,0.06)",
+              border: `1px solid ${isMe ? C.borderBright : C.border}`,
+              borderRadius: "10px", padding: "9px 12px",
+            }}>
+              <div style={{
+                width: "36px", height: "36px", borderRadius: "50%", flexShrink: 0,
+                background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: "13px", fontWeight: 700,
+                border: `2px solid ${hasGrant ? "#fbbf24" : C.borderBright}`,
+              }}>
+                {v.photoUrl ? <img src={v.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : m.charAt(0).toUpperCase()}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: "12px", fontWeight: 700, color: v.nickColor ?? C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {m}
+                  {v.role === "administrator" && " 👑"}
+                  {v.isVip && v.role !== "administrator" && " ⭐"}
+                  {isMe && <span style={{ color: C.textFaint, fontSize: "10px" }}> (Sen)</span>}
+                </div>
+                <div style={{ fontSize: "10px", color: C.textFaint }}>
+                  {seatNum ? `Koltuk #${seatNum}` : "Ayakta"}{hasHand ? " · ✋ Söz istiyor" : ""}{hasGrant ? " · 🎙 Söz hakkında" : ""}
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
+    </div>
+  );
+}
 
-      {/* Name */}
-      <div style={{
-        fontSize: "10px", fontWeight: 700, color: COLORS.text,
-        maxWidth: "70px", overflow: "hidden", textOverflow: "ellipsis",
-        whiteSpace: "nowrap", textAlign: "center",
-        textShadow: "0 1px 4px rgba(0,0,0,0.8)",
-      }}>
-        {user.username}
-      </div>
+// ── Bildirimler view ──────────────────────────────────────────────
+function BildirimlerView({ cinemaState, onGrant }: { cinemaState: CinemaState; onGrant?: (u: string) => void }) {
+  return (
+    <div>
+      <div style={{ fontSize: "16px", fontWeight: 800, marginBottom: "16px" }}>🔔 Bildirimler</div>
+      {cinemaState.hands.length === 0 && cinemaState.granted.length === 0 ? (
+        <div style={{ textAlign: "center", color: C.textFaint, fontSize: "13px", marginTop: "40px" }}>
+          Bildirim yok
+        </div>
+      ) : null}
+      {cinemaState.hands.length > 0 && (
+        <>
+          <div style={{ fontSize: "11px", fontWeight: 700, color: "#fbbf24", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>
+            ✋ Söz İsteyenler ({cinemaState.hands.length})
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "16px" }}>
+            {cinemaState.hands.map((u) => (
+              <div key={u} style={{
+                display: "flex", alignItems: "center", gap: "10px",
+                background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.25)",
+                borderRadius: "10px", padding: "9px 12px",
+              }}>
+                <div style={{
+                  width: "32px", height: "32px", borderRadius: "50%",
+                  background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "12px", fontWeight: 700, color: "white",
+                }}>
+                  {u.charAt(0).toUpperCase()}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: "12px", fontWeight: 700 }}>{u}</div>
+                  <div style={{ fontSize: "10px", color: "#fbbf24" }}>Söz istiyor</div>
+                </div>
+                {onGrant && (
+                  <button onClick={() => onGrant(u)} style={{
+                    background: "#fbbf24", border: "none", color: "#3d2400",
+                    padding: "5px 10px", borderRadius: "6px",
+                    cursor: "pointer", fontSize: "10px", fontWeight: 800,
+                  }}>Söz Ver</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {cinemaState.granted.length > 0 && (
+        <>
+          <div style={{ fontSize: "11px", fontWeight: 700, color: "#4ade80", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>
+            🎙 Söz Hakkında ({cinemaState.granted.length})
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            {cinemaState.granted.map((u) => (
+              <div key={u} style={{
+                display: "flex", alignItems: "center", gap: "10px",
+                background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)",
+                borderRadius: "10px", padding: "9px 12px",
+              }}>
+                <div style={{
+                  width: "32px", height: "32px", borderRadius: "50%",
+                  background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "12px", fontWeight: 700, color: "white",
+                }}>
+                  {u.charAt(0).toUpperCase()}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: "12px", fontWeight: 700 }}>{u}</div>
+                  <div style={{ fontSize: "10px", color: "#4ade80" }}>Söz hakkında</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
-      {/* Cushion / pedestal */}
-      <div style={{
-        width: "clamp(60px, 10vw, 78px)", height: "10px",
-        background: `linear-gradient(180deg, #4c1d6e, #2a0d4d)`,
-        borderRadius: "50%",
-        animation: `seatPulse 3s ease-in-out ${delay}s infinite`,
-        position: "relative",
-        marginTop: "-2px",
-      }}>
-        {/* Mic indicator on cushion */}
-        <div style={{
-          position: "absolute", right: "-2px", top: "-12px",
-          width: "18px", height: "18px", borderRadius: "50%",
-          background: micOn ? "#16a34a" : "#dc2626",
-          border: "2px solid #0d0418",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: "8px",
-        }}>
-          {micOn ? "🎙" : "🔇"}
+// ── Ayarlar view ──────────────────────────────────────────────────
+function AyarlarView({ micOn, camOn, volume, onMic, onCam, onVolume }: {
+  micOn: boolean; camOn: boolean; volume: number;
+  onMic: () => void; onCam: () => void; onVolume: (v: number) => void;
+}) {
+  return (
+    <div>
+      <div style={{ fontSize: "16px", fontWeight: 800, marginBottom: "16px" }}>⚙️ Ayarlar</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        {/* Audio */}
+        <div style={{ background: "rgba(124,58,237,0.08)", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "14px" }}>
+          <div style={{ fontSize: "12px", fontWeight: 700, marginBottom: "12px", color: C.textDim, textTransform: "uppercase", letterSpacing: "0.8px" }}>Ses Ayarları</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+            <span style={{ fontSize: "12px" }}>Mikrofon</span>
+            <div onClick={onMic} style={{
+              width: "42px", height: "22px", borderRadius: "11px",
+              background: micOn ? C.accent : "rgba(255,255,255,0.15)",
+              cursor: "pointer", position: "relative", transition: "background .2s",
+            }}>
+              <div style={{
+                width: "18px", height: "18px", borderRadius: "50%", background: "white",
+                position: "absolute", top: "2px",
+                left: micOn ? "22px" : "2px", transition: "left .2s",
+              }} />
+            </div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+            <span style={{ fontSize: "12px" }}>Kamera</span>
+            <div onClick={onCam} style={{
+              width: "42px", height: "22px", borderRadius: "11px",
+              background: camOn ? C.accent : "rgba(255,255,255,0.15)",
+              cursor: "pointer", position: "relative", transition: "background .2s",
+            }}>
+              <div style={{
+                width: "18px", height: "18px", borderRadius: "50%", background: "white",
+                position: "absolute", top: "2px",
+                left: camOn ? "22px" : "2px", transition: "left .2s",
+              }} />
+            </div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "12px" }}>Ses Seviyesi</span>
+            <span style={{ fontSize: "11px", color: C.textFaint }}>{volume}%</span>
+          </div>
+          <input
+            type="range" min={0} max={100} value={volume}
+            onChange={(e) => onVolume(Number(e.target.value))}
+            style={{ width: "100%", accentColor: C.accentBright, marginTop: "6px", cursor: "pointer" }}
+          />
+        </div>
+        {/* Video quality */}
+        <div style={{ background: "rgba(124,58,237,0.08)", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "14px" }}>
+          <div style={{ fontSize: "12px", fontWeight: 700, marginBottom: "10px", color: C.textDim, textTransform: "uppercase", letterSpacing: "0.8px" }}>Video Kalitesi</div>
+          {["Otomatik", "1080p", "720p", "480p", "360p"].map((q) => (
+            <div key={q} style={{
+              display: "flex", alignItems: "center", gap: "8px",
+              padding: "6px 0", cursor: "pointer",
+              borderBottom: q !== "360p" ? `1px solid ${C.border}` : "none",
+            }}>
+              <div style={{
+                width: "14px", height: "14px", borderRadius: "50%",
+                border: `2px solid ${q === "Otomatik" ? C.accentBright : C.border}`,
+                background: q === "Otomatik" ? C.accentBright : "transparent",
+              }} />
+              <span style={{ fontSize: "12px" }}>{q}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>
   );
 }
 
-// ── Reusable styles ──────────────────────────────────────────────────────────
-const iconBtnStyle: React.CSSProperties = {
-  background: "rgba(168,85,247,0.15)",
-  border: "1px solid rgba(168,85,247,0.3)",
-  color: "white", width: "36px", height: "36px",
-  borderRadius: "8px", cursor: "pointer", fontSize: "16px",
-  display: "flex", alignItems: "center", justifyContent: "center",
-  flexShrink: 0,
-};
-
-const pillBtnStyle: React.CSSProperties = {
-  background: "rgba(168,85,247,0.15)",
-  border: "1px solid rgba(168,85,247,0.3)",
-  color: "white", padding: "7px 12px",
-  borderRadius: "8px", cursor: "pointer", fontSize: "12px", fontWeight: 700,
-  flexShrink: 0,
-};
-
-function ControlBtn({
-  icon, label, active, onClick, mobile,
-}: { icon: string; label: string; active: boolean; onClick: () => void; mobile: boolean }) {
+// ── Members tab (right panel) ─────────────────────────────────────
+function MembersTab({ cinemaState, profileVisuals, myUsername, isAdmin, onGrant }: {
+  cinemaState: CinemaState;
+  profileVisuals: Record<string, ProfileVisual>;
+  myUsername: string;
+  isAdmin: boolean;
+  onGrant: (u: string) => void;
+}) {
   return (
-    <button
-      onClick={onClick}
-      title={label}
-      style={{
-        background: active
-          ? "linear-gradient(135deg, rgba(168,85,247,0.3), rgba(236,72,153,0.3))"
-          : "rgba(255,255,255,0.06)",
-        border: `1px solid ${active ? COLORS.accent : "rgba(255,255,255,0.15)"}`,
-        color: "white", padding: mobile ? "8px 10px" : "8px 14px",
-        borderRadius: "10px", cursor: "pointer",
-        display: "flex", flexDirection: "column", alignItems: "center", gap: "2px",
-        minWidth: mobile ? "52px" : "64px",
-        boxShadow: active ? `0 0 12px ${COLORS.accentSoft}` : "none",
-      }}
-    >
-      <span style={{ fontSize: "16px" }}>{icon}</span>
-      {!mobile && <span style={{ fontSize: "10px", fontWeight: 600 }}>{label}</span>}
-    </button>
+    <div className="cin-scroll" style={{ flex: 1, overflowY: "auto", padding: "8px 10px" }}>
+      {cinemaState.members.length === 0 && (
+        <div style={{ color: C.textFaint, fontSize: "12px", textAlign: "center", marginTop: "20px" }}>
+          Odada kimse yok
+        </div>
+      )}
+      {cinemaState.members.map((m) => {
+        const v = profileVisuals[m] ?? {};
+        const isMe = m === myUsername;
+        const hasHand = cinemaState.hands.includes(m);
+        const hasGrant = cinemaState.granted.includes(m);
+        const seatEntry = Object.entries(cinemaState.seats).find(([, u]) => u === m);
+        const seatNum = seatEntry ? Number(seatEntry[0]) : null;
+        return (
+          <div key={m} style={{
+            display: "flex", alignItems: "center", gap: "8px",
+            padding: "7px 8px", borderRadius: "8px", marginBottom: "3px",
+            background: isMe ? "rgba(124,58,237,0.15)" : "transparent",
+          }}>
+            <div style={{
+              width: "30px", height: "30px", borderRadius: "50%", flexShrink: 0,
+              background: `linear-gradient(135deg, ${C.accent}, ${C.rose})`,
+              overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "11px", fontWeight: 700,
+              border: `1.5px solid ${hasGrant ? "#fbbf24" : C.borderBright}`,
+            }}>
+              {v.photoUrl ? <img src={v.photoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : m.charAt(0).toUpperCase()}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: v.nickColor ?? C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {m}
+                {v.role === "administrator" && " 👑"}
+                {v.isVip && v.role !== "administrator" && " ⭐"}
+              </div>
+              <div style={{ fontSize: "9px", color: C.textFaint }}>
+                {seatNum ? `#${seatNum}` : "Ayakta"}
+                {hasHand && " · ✋"}
+                {hasGrant && " · 🎙"}
+              </div>
+            </div>
+            {isAdmin && hasHand && !hasGrant && (
+              <button onClick={() => onGrant(m)} style={{
+                background: "#fbbf24", border: "none", color: "#3d2400",
+                padding: "3px 7px", borderRadius: "5px", cursor: "pointer",
+                fontSize: "9px", fontWeight: 800, flexShrink: 0,
+              }}>Söz Ver</button>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
+
+// ── Style helpers ─────────────────────────────────────────────────
+const topIconBtn: React.CSSProperties = {
+  background: "rgba(124,58,237,0.12)", border: `1px solid ${C.border}`,
+  color: C.text, width: "34px", height: "34px", borderRadius: "8px",
+  cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+  fontSize: "15px", flexShrink: 0,
+};
+const controlBtn: React.CSSProperties = {
+  padding: "8px 12px", borderRadius: "8px", cursor: "pointer",
+  display: "flex", alignItems: "center", gap: "5px",
+  fontSize: "12px", fontWeight: 600, flexShrink: 0, transition: "opacity .15s",
+};

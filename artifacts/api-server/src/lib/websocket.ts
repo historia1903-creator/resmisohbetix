@@ -14,6 +14,44 @@ const userClients = new Map<string, Set<WebSocket>>();
 interface SocketMeta { username: string | null; }
 const meta = new WeakMap<WebSocket, SocketMeta>();
 
+// ── Cinema room state (ephemeral, in-memory) ─────────────────────
+interface CinemaVideoState { videoId: string; title: string; }
+const cinemaMembers = new Set<string>();
+const cinemaSeats = new Map<number, string>(); // seatNum (1-30) -> username
+let cinemaVideo: CinemaVideoState | null = null;
+const cinemaHands = new Set<string>();
+const cinemaGranted = new Set<string>();
+
+function broadcastCinema(payload: object) {
+  const data = JSON.stringify(payload);
+  for (const uname of cinemaMembers) {
+    const set = userClients.get(uname);
+    if (!set) continue;
+    for (const c of set) if (c.readyState === WebSocket.OPEN) c.send(data);
+  }
+}
+function getCinemaState() {
+  return {
+    members: Array.from(cinemaMembers),
+    seats: Object.fromEntries(cinemaSeats) as Record<string, string>,
+    video: cinemaVideo,
+    hands: Array.from(cinemaHands),
+    granted: Array.from(cinemaGranted),
+  };
+}
+async function getUserRole(username: string): Promise<string> {
+  try {
+    const user = await db.query.usersTable.findFirst({ where: eq(usersTable.username, username) });
+    return user?.role ?? "user";
+  } catch { return "user"; }
+}
+function removeCinemaMember(username: string) {
+  cinemaMembers.delete(username);
+  for (const [n, u] of cinemaSeats) if (u === username) cinemaSeats.delete(n);
+  cinemaHands.delete(username);
+  cinemaGranted.delete(username);
+}
+
 async function sendCurrentUsers(ws: WebSocket) {
   try {
     const rows = await db
@@ -154,10 +192,80 @@ export function initWebSocket(server: Server) {
         return;
       }
 
+      // Cinema events (require identification)
+      const _m = meta.get(ws);
+      if (!_m?.username) return;
+      const fromUser = _m.username;
+
+      if (type === "cinema_join") {
+        cinemaMembers.add(fromUser);
+        // Send full state to the joining user
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "cinema_state", ...getCinemaState() }));
+        }
+        // Notify all others
+        broadcastCinema({ type: "cinema_event", event: "join", username: fromUser, state: getCinemaState() });
+        return;
+      }
+      if (type === "cinema_leave") {
+        removeCinemaMember(fromUser);
+        broadcastCinema({ type: "cinema_event", event: "leave", username: fromUser, state: getCinemaState() });
+        return;
+      }
+      if (type === "cinema_chat") {
+        const text = String(msg["text"] ?? "").slice(0, 800).trim();
+        if (!text || !cinemaMembers.has(fromUser)) return;
+        broadcastCinema({ type: "cinema_chat", username: fromUser, text, ts: Date.now() });
+        return;
+      }
+      if (type === "cinema_video") {
+        void (async () => {
+          const role = await getUserRole(fromUser);
+          if (role !== "administrator" && role !== "moderator") return;
+          const videoId = String(msg["videoId"] ?? "").trim();
+          const title = String(msg["title"] ?? "").trim();
+          cinemaVideo = videoId ? { videoId, title } : null;
+          broadcastCinema({ type: "cinema_event", event: "video", username: fromUser, state: getCinemaState() });
+        })();
+        return;
+      }
+      if (type === "cinema_seat") {
+        const seatNum = Number(msg["seat"]);
+        if (!cinemaMembers.has(fromUser)) return;
+        // Release previous seat
+        for (const [n, u] of cinemaSeats) if (u === fromUser) cinemaSeats.delete(n);
+        if (Number.isFinite(seatNum) && seatNum >= 1 && seatNum <= 30) {
+          // Take seat only if empty
+          if (!cinemaSeats.has(seatNum)) cinemaSeats.set(seatNum, fromUser);
+        }
+        // seatNum=0 means just leave seat
+        broadcastCinema({ type: "cinema_event", event: "seat", username: fromUser, state: getCinemaState() });
+        return;
+      }
+      if (type === "cinema_hand") {
+        if (!cinemaMembers.has(fromUser)) return;
+        const raise = msg["raise"] === true;
+        if (raise) cinemaHands.add(fromUser);
+        else { cinemaHands.delete(fromUser); cinemaGranted.delete(fromUser); }
+        broadcastCinema({ type: "cinema_event", event: "hand", username: fromUser, state: getCinemaState() });
+        return;
+      }
+      if (type === "cinema_grant") {
+        void (async () => {
+          const role = await getUserRole(fromUser);
+          if (role !== "administrator" && role !== "moderator") return;
+          const toUser = String(msg["to"] ?? "");
+          if (!toUser || !cinemaMembers.has(toUser)) return;
+          cinemaGranted.add(toUser);
+          cinemaHands.delete(toUser);
+          broadcastCinema({ type: "cinema_event", event: "grant", username: toUser, state: getCinemaState() });
+        })();
+        return;
+      }
+
       // For all other messages, require identification
       const m = meta.get(ws);
       if (!m?.username) return;
-      const fromUser = m.username;
 
       // ── WebRTC signaling: forward to target user (both must be in same room) ──
       if (type === "webrtc-signal") {
@@ -239,8 +347,12 @@ export function initWebSocket(server: Server) {
       const m = meta.get(ws);
       const wasUser = m?.username ?? null;
       detachSocket(ws);
-      // If this user has no remaining sockets, clean them out of any rooms
       if (wasUser && !userClients.has(wasUser)) {
+        // Remove from cinema room on disconnect
+        if (cinemaMembers.has(wasUser)) {
+          removeCinemaMember(wasUser);
+          broadcastCinema({ type: "cinema_event", event: "leave", username: wasUser, state: getCinemaState() });
+        }
         void cleanupUserRooms(wasUser);
       }
     });
@@ -251,6 +363,10 @@ export function initWebSocket(server: Server) {
       const wasUser = m?.username ?? null;
       detachSocket(ws);
       if (wasUser && !userClients.has(wasUser)) {
+        if (cinemaMembers.has(wasUser)) {
+          removeCinemaMember(wasUser);
+          broadcastCinema({ type: "cinema_event", event: "leave", username: wasUser, state: getCinemaState() });
+        }
         void cleanupUserRooms(wasUser);
       }
     });
