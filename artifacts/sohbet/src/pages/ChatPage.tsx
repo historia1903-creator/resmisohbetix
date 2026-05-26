@@ -592,6 +592,13 @@ export default function ChatPage() {
       socket.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
+          // Server confirmed our identity — immediately join cinema if it's open
+          if (payload.type === "identified") {
+            if (showCinemaRef.current) {
+              try { socket.send(JSON.stringify({ type: "cinema_join" })); } catch { /* ignore */ }
+            }
+            return;
+          }
           if (payload.type === "message") {
             const msg = payload.data as Msg;
             queryClient.setQueryData(

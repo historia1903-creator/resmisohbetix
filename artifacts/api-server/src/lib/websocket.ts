@@ -276,12 +276,15 @@ export function initWebSocket(server: Server) {
         return;
       }
       if (type === "cinema_sync") {
-        // Any identified user can request sync — helps when cinema_join was missed
+        // Any identified user can request fresh state; also joins them if they somehow missed cinema_join
         if (ws.readyState === WebSocket.OPEN) {
-          // Also auto-add to members if not already there (idempotent)
-          if (!cinemaMembers.has(fromUser)) {
+          const wasAlreadyMember = cinemaMembers.has(fromUser);
+          if (!wasAlreadyMember) {
+            // Silently recover missed join — add them and notify everyone
             cinemaMembers.add(fromUser);
+            broadcastCinema({ type: "cinema_event", event: "join", username: fromUser, state: getCinemaState() });
           }
+          // Send fresh state directly to the requesting user
           ws.send(JSON.stringify({ type: "cinema_state", ...getCinemaState() }));
         }
         return;
