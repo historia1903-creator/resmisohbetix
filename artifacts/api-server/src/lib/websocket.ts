@@ -198,13 +198,19 @@ export function initWebSocket(server: Server) {
       const fromUser = _m.username;
 
       if (type === "cinema_join") {
+        const wasAlreadyMember = cinemaMembers.has(fromUser);
         cinemaMembers.add(fromUser);
-        // Send full state to the joining user
+        // Always send full state to the joining user (idempotent — also covers re-joins after reconnect)
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "cinema_state", ...getCinemaState() }));
         }
-        // Notify all others
-        broadcastCinema({ type: "cinema_event", event: "join", username: fromUser, state: getCinemaState() });
+        // Only broadcast "join" event when it's a genuinely new member (avoid chat spam on re-join)
+        if (!wasAlreadyMember) {
+          broadcastCinema({ type: "cinema_event", event: "join", username: fromUser, state: getCinemaState() });
+        } else {
+          // Still notify all others about updated state (seat / hand changes may have accumulated)
+          broadcastCinema({ type: "cinema_event", event: "sync", username: fromUser, state: getCinemaState() });
+        }
         return;
       }
       if (type === "cinema_leave") {
@@ -270,9 +276,12 @@ export function initWebSocket(server: Server) {
         return;
       }
       if (type === "cinema_sync") {
-        // Any cinema member can request sync — server sends back current state
-        if (!cinemaMembers.has(fromUser)) return;
+        // Any identified user can request sync — helps when cinema_join was missed
         if (ws.readyState === WebSocket.OPEN) {
+          // Also auto-add to members if not already there (idempotent)
+          if (!cinemaMembers.has(fromUser)) {
+            cinemaMembers.add(fromUser);
+          }
           ws.send(JSON.stringify({ type: "cinema_state", ...getCinemaState() }));
         }
         return;

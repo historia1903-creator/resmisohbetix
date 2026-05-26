@@ -310,12 +310,27 @@ export default function ChatPage() {
   const [passwordInput, setPasswordInput] = useState("");
   const [joinError, setJoinError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const wsPendingRef = useRef<string[]>([]);   // queue for messages sent before WS is OPEN
   const roomEventListenersRef = useRef<((m: Record<string, unknown>) => void)[]>([]);
 
   const sendWs = useCallback((payload: object) => {
     const ws = wsRef.current;
+    const msg = JSON.stringify(payload);
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
+      ws.send(msg);
+    } else {
+      const type = (payload as { type?: string }).type ?? "";
+      if (type === "cinema_join" || type === "cinema_leave") {
+        // Only keep the LATEST of join/leave (they cancel each other out)
+        wsPendingRef.current = wsPendingRef.current.filter(
+          m => !m.includes('"cinema_join"') && !m.includes('"cinema_leave"')
+        );
+        wsPendingRef.current.push(msg);
+      } else if (type === "cinema_sync") {
+        // Skip queuing sync requests — they're heartbeats, not critical
+      } else {
+        wsPendingRef.current.push(msg);
+      }
     }
   }, []);
 
@@ -428,6 +443,16 @@ export default function ChatPage() {
       setCinemaState({ members: [], seats: {}, video: null, hands: [], granted: [] });
       setCinemaMessages([]);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCinema, username]);
+
+  // ── Cinema state heartbeat — request full sync every 5 s while cinema is open ──
+  useEffect(() => {
+    if (!showCinema || !username) return;
+    const id = setInterval(() => {
+      sendWs({ type: "cinema_sync" });
+    }, 5000);
+    return () => clearInterval(id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showCinema, username]);
 
@@ -724,16 +749,27 @@ export default function ChatPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ username: uname, sessionId: sid }),
           }).catch(() => {});
-          // Identify this socket on the server for WebRTC signaling routing
-          try {
-            socket.send(JSON.stringify({ type: "identify", sessionId: sid }));
-          } catch { /* ignore */ }
-          // Re-join cinema after reconnect if it was open (delay to let identify process first)
+          // Identify immediately
+          try { socket.send(JSON.stringify({ type: "identify", sessionId: sid })); } catch { /* ignore */ }
+          // After server processes identify (~400ms), flush queue + re-join cinema if open
           setTimeout(() => {
+            if (socket.readyState !== WebSocket.OPEN) return;
+            // Flush queued messages
+            const pending = wsPendingRef.current.splice(0);
+            for (const m of pending) {
+              try { socket.send(m); } catch { /* ignore */ }
+            }
+            // Always re-join cinema if it was open (idempotent on server)
             if (showCinemaRef.current) {
               try { socket.send(JSON.stringify({ type: "cinema_join" })); } catch { /* ignore */ }
             }
-          }, 600);
+          }, 500);
+        } else {
+          // Not logged in — still flush any non-auth pending messages
+          const pending = wsPendingRef.current.splice(0);
+          for (const m of pending) {
+            try { socket.send(m); } catch { /* ignore */ }
+          }
         }
       };
 
@@ -761,7 +797,7 @@ export default function ChatPage() {
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         connect();
       } else if (ws.readyState === WebSocket.OPEN) {
-        // WS is alive — just refresh the online list
+        // WS is alive — refresh online list and re-identify (server may have dropped session)
         queryClient.invalidateQueries({ queryKey: getGetOnlineUsersQueryKey() });
         const { sessionId: sid, username: uname } = getStoredSession();
         if (sid && uname) {
@@ -770,6 +806,15 @@ export default function ChatPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ username: uname, sessionId: sid }),
           }).catch(() => {});
+          // Re-identify so server knows this socket is still us
+          try { ws.send(JSON.stringify({ type: "identify", sessionId: sid })); } catch { /* ignore */ }
+          // Re-join cinema if open (gets fresh state from server)
+          setTimeout(() => {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            if (showCinemaRef.current) {
+              try { ws.send(JSON.stringify({ type: "cinema_join" })); } catch { /* ignore */ }
+            }
+          }, 400);
         }
       }
     };
