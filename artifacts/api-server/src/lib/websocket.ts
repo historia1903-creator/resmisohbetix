@@ -262,6 +262,21 @@ export function initWebSocket(server: Server) {
         })();
         return;
       }
+      if (type === "cinema_reaction") {
+        if (!cinemaMembers.has(fromUser)) return;
+        const emoji = String(msg["emoji"] ?? "").slice(0, 8);
+        if (!emoji) return;
+        broadcastCinema({ type: "cinema_reaction", username: fromUser, emoji, ts: Date.now() });
+        return;
+      }
+      if (type === "cinema_sync") {
+        // Any cinema member can request sync — server sends back current state
+        if (!cinemaMembers.has(fromUser)) return;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "cinema_state", ...getCinemaState() }));
+        }
+        return;
+      }
 
       // For all other messages, require identification
       const m = meta.get(ws);

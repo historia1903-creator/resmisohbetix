@@ -297,6 +297,7 @@ export default function ChatPage() {
   const [cinemaState, setCinemaState] = useState<CinemaState>({ members: [], seats: {}, video: null, hands: [], granted: [] });
   const [cinemaMessages, setCinemaMessages] = useState<CinemaMsg[]>([]);
   const cinemaMsgIdRef = useRef(0);
+  const [lastCinemaReaction, setLastCinemaReaction] = useState<{ emoji: string; username: string; id: number } | null>(null);
   // ── Voice/Video rooms state ──
   const [roomsPanelKind, setRoomsPanelKind] = useState<"voice" | "video" | null>(null);
   const [roomsRefreshSignal, setRoomsRefreshSignal] = useState(0);
@@ -375,6 +376,7 @@ export default function ChatPage() {
   const privateTabsRef = useRef<Array<{ room: string; otherUser: string }>>([]);
   const usernameRef = useRef<string>("");
   const onlineUsersRef = useRef<User[]>([]);
+  const showCinemaRef = useRef(false);
   const musicRef = useRef<HTMLAudioElement | null>(null);
   const musicReconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastMarkedRef = useRef<Record<string, number>>({});
@@ -413,6 +415,7 @@ export default function ChatPage() {
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
   useEffect(() => { privateTabsRef.current = privateTabs; }, [privateTabs]);
   useEffect(() => { usernameRef.current = username; }, [username]);
+  useEffect(() => { showCinemaRef.current = showCinema; }, [showCinema]);
 
   // ── Cinema room join/leave via WS ──
   useEffect(() => {
@@ -421,6 +424,9 @@ export default function ChatPage() {
       sendWs({ type: "cinema_join" });
     } else {
       sendWs({ type: "cinema_leave" });
+      // Reset local cinema state when leaving so stale data doesn't persist
+      setCinemaState({ members: [], seats: {}, video: null, hands: [], granted: [] });
+      setCinemaMessages([]);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showCinema, username]);
@@ -690,6 +696,9 @@ export default function ChatPage() {
               ...prev.slice(-200),
               { id: ++cinemaMsgIdRef.current, username: cm.username, text: cm.text, type: "chat" as const, ts: cm.ts },
             ]);
+          } else if (payload.type === "cinema_reaction") {
+            const cr = payload as { username: string; emoji: string; ts: number };
+            setLastCinemaReaction({ emoji: cr.emoji, username: cr.username, id: cr.ts + Math.random() });
           } else if (
             payload.type === "webrtc-signal" ||
             payload.type === "room-member-joined" ||
@@ -719,6 +728,12 @@ export default function ChatPage() {
           try {
             socket.send(JSON.stringify({ type: "identify", sessionId: sid }));
           } catch { /* ignore */ }
+          // Re-join cinema after reconnect if it was open (delay to let identify process first)
+          setTimeout(() => {
+            if (showCinemaRef.current) {
+              try { socket.send(JSON.stringify({ type: "cinema_join" })); } catch { /* ignore */ }
+            }
+          }, 600);
         }
       };
 
@@ -2432,6 +2447,8 @@ export default function ChatPage() {
           sendWs={sendWs}
           onPickVideo={() => setShowYoutube(true)}
           onClose={() => setShowCinema(false)}
+          lastCinemaReaction={lastCinemaReaction}
+          onlineUsernames={(onlineUsers as User[]).map(u => u.username)}
         />
       )}
 
