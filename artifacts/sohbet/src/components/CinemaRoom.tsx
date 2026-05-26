@@ -102,6 +102,7 @@ export function CinemaRoom({
   const [floaters, setFloaters]     = useState<FloatingReaction[]>([]);
   const [mobileTab, setMobileTab]   = useState<"theater"|"chat">("theater");
   const [isMobile, setIsMobile]     = useState(() => window.innerWidth < 900);
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const ytRef         = useRef<HTMLIFrameElement>(null);
@@ -130,7 +131,10 @@ export function CinemaRoom({
 
   // ── resize listener ──
   useEffect(() => {
-    const fn = () => setIsMobile(window.innerWidth < 900);
+    const fn = () => {
+      setIsMobile(window.innerWidth < 900);
+      setWindowWidth(window.innerWidth);
+    };
     window.addEventListener("resize", fn);
     return () => window.removeEventListener("resize", fn);
   }, []);
@@ -303,7 +307,11 @@ export function CinemaRoom({
 
   // ── Seat element ──
   const SEAT_PC = 46;
-  const SEAT_MB = 32;
+  // Mobile seat size: calculated so 10 seats + 9 gaps fit exactly in screen width
+  const SEAT_GAP_MB = 3;
+  const SEAT_MB = isMobile
+    ? Math.max(26, Math.min(36, Math.floor((windowWidth - 12 - 9 * SEAT_GAP_MB) / 10)))
+    : SEAT_PC;
 
   const SeatEl = ({ num }: { num: number }) => {
     const occ  = cinemaState.seats[String(num)];
@@ -374,7 +382,7 @@ export function CinemaRoom({
   const videoBlock = (
     <div style={{
       width: "100%", position: "relative", flexShrink: 0, background: "#000",
-      height: isMobile ? `${Math.round(window.innerWidth * 0.5625)}px` : "min(42vh,420px)",
+      height: isMobile ? `${Math.round(windowWidth * 0.5625)}px` : "min(42vh,420px)",
     }}>
       {ytId ? (
         <>
@@ -452,12 +460,13 @@ export function CinemaRoom({
   // ── SEATS BLOCK ──
   // ═══════════════════════════════════════════════════════════════════
   const rows = [[1,2,3,4,5,6,7,8,9,10],[11,12,13,14,15,16,17,18,19,20],[21,22,23,24,25,26,27,28,29,30]];
-  const gap  = isMobile ? 4 : 8;
+  const rowGap = isMobile ? SEAT_GAP_MB : 8;
 
   const seatsBlock = (
     <div className="cin-scroll" style={{
-      flex: 1, overflowY: "auto", padding: isMobile ? "8px 6px" : "6px 10px",
-      display: "flex", flexDirection: "column", gap: isMobile ? 8 : 10,
+      flex: 1, overflowY: "auto", overflowX: "hidden",
+      padding: isMobile ? "6px 0" : "6px 10px",
+      display: "flex", flexDirection: "column", gap: isMobile ? 6 : 10,
       background: "linear-gradient(to bottom,rgba(13,4,24,0.5),rgba(26,7,53,0.35))",
     }}>
       <div style={{ textAlign:"center", color: DIM, fontSize: 11, padding: "2px 0 0" }}>
@@ -465,7 +474,11 @@ export function CinemaRoom({
       </div>
 
       {rows.map((row, ri) => (
-        <div key={ri} style={{ display:"flex", justifyContent:"center", gap, alignItems:"flex-end" }}>
+        <div key={ri} style={{
+          display:"flex", justifyContent:"center",
+          gap: rowGap, alignItems:"flex-end",
+          width: "100%",
+        }}>
           {row.map(n => <SeatEl key={n} num={n} />)}
         </div>
       ))}
